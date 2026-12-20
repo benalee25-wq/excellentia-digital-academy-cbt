@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span></div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <div class="who"><b id="whoName">…</b><span id="whoRole"></span></div>
+    <button id="logout" class="btn ghost sm" type="button">Log out</button>
+  </div>
+</div>
+<main class="wrap" id="app"><p>Loading…</p></main>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const app = $("app");
+let me = null;
+
+$("logout").onclick = async () => { await sb.auth.signOut(); location.replace("auth.html"); };
+
+(async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p, error } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (error || !p) { app.innerHTML = '<div class="panel">Could not load your profile. Please log in again.</div>'; return; }
+  if (!p.is_active) { await sb.auth.signOut(); return location.replace("auth.html"); }
+  me = p;
+  $("whoName").textContent = p.full_name || p.email;
+  $("whoRole").textContent = p.role.replace("_", " ");
+  if (p.role === "super_admin") return superAdmin();
+  return otherRoles();
+})();
+
+function otherRoles() {
+  const map = {
+    school_admin: "School Administrator tools (students, teachers, classes) arrive in the next build step.",
+    teacher: "Teacher tools (question bank, exams) arrive in Phase 2 and 3.",
+    student: "Practice and examinations arrive in Phase 3. Your account is ready.",
+  };
+  app.innerHTML = `<div class="panel"><h2>Welcome, ${esc(me.full_name || "")}</h2>
+    <div class="note">${esc(map[me.role])}</div></div>`;
+}
+
+/* ---------------- SUPER ADMIN ---------------- */
+async function count(table, filter) {
+  let q = sb.from(table).select("*", { count: "exact", head: true });
+  if (filter) q = filter(q);
+  const { count: c } = await q;
+  return c ?? 0;
+}
+
+async function superAdmin() {
+  app.innerHTML = `
+    <div class="stats" id="stats"></div>
+    <div class="panel"><h2>Register a new institution</h2>
+      <div class="row2">
+        <div><label for="iName">Institution name</label><input id="iName"></div>
+        <div><label for="iType">Type</label>
+          <select id="iType"><option value="school">School</option><option value="tutorial_centre">Tutorial centre</option><option value="other">Other</option></select></div>
+        <div><label for="iEmail">Contact email</label><input id="iEmail" type="email"></div>
+        <div><label for="iPhone">Contact phone</label><input id="iPhone" type="tel"></div>
+        <div><label for="iState">State</label><input id="iState"></div>
+      </div>
+      <button id="iAdd" class="btn" style="margin-top:14px" type="button">Create institution</button>
+      <div id="iMsg" class="msg"></div>
+    </div>
+    <div class="panel"><h2>Institutions</h2><div class="scroll"><table>
+      <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Admin</th><th>Actions</th></tr></thead>
+      <tbody id="iBody"><tr><td colspan="5">Loading…</td></tr></tbody></table></div>
+      <div id="aMsg" class="msg"></div></div>`;
+  $("iAdd").onclick = addInstitution;
+  loadStats(); loadInstitutions();
+}
+
+async function loadStats() {
+  const [users, inst, stu, ex] = await Promise.all([
+    count("profiles"), count("institutions"),
+    count("students"), count("examinations"),
+  ]);
+  $("stats").innerHTML = [["Users", users], ["Institutions", inst], ["Students", stu], ["Examinations", ex]]
+    .map(([l, n]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+}
+
+function slugify(s) { return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
+function flash(id, t, ok) { const m = $(id); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); }
+
+async function addInstitution() {
+  const name = $("iName").value.trim();
+  if (!name) return flash("iMsg", "Institution name is required.");
+  let slug = slugify(name);
+  if (!slug) return flash("iMsg", "Use letters or numbers in the name.");
+  $("iAdd").disabled = true;
+  const row = { name, slug, type: $("iType").value, email: $("iEmail").value.trim() || null,
+    phone: $("iPhone").value.trim() || null, state: $("iState").value.trim() || null,
+    status: "active", created_by: me.id };
+  let { error } = await sb.from("institutions").insert(row);
+  if (error && error.code === "23505") {            // slug taken: add short suffix
+    row.slug = slug + "-" + Math.random().toString(36).slice(2, 6);
+    ({ error } = await sb.from("institutions").insert(row));
+  }
+  $("iAdd").disabled = false;
+  if (error) return flash("iMsg", error.message);
+  flash("iMsg", "Institution created.", true);
+  ["iName", "iEmail", "iPhone", "iState"].forEach((i) => ($(i).value = ""));
+  loadStats(); loadInstitutions();
+}
+
+async function loadInstitutions() {
+  const { data: inst, error } = await sb.from("institutions").select("*").order("created_at", { ascending: false });
+  if (error) { $("iBody").innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; return; }
+  if (!inst.length) { $("iBody").innerHTML = '<tr><td colspan="5">No institutions yet.</td></tr>'; return; }
+
+  const { data: admins } = await sb.from("institution_members")
+    .select("institution_id, user_id, profiles(full_name,email)")
+    .eq("role", "school_admin").eq("status", "active");
+  const adminBy = {};
+  (admins || []).forEach((a) => { adminBy[a.institution_id] = a.profiles?.full_name || a.profiles?.email || "assigned"; });
+
+  $("iBody").innerHTML = inst.map((i) => `
+    <tr>
+      <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">${esc(i.slug)}</small></td>
+      <td>${esc(i.type)}</td>
+      <td><span class="pill ${esc(i.status)}">${esc(i.status)}</span></td>
+      <td>${esc(adminBy[i.id] || "—")}</td>
+      <td><div class="actions">
+        <button class="btn sm ${i.status === "active" ? "danger" : "ok"}" data-act="toggle" data-id="${esc(i.id)}" data-status="${esc(i.status)}" type="button">${i.status === "active" ? "Suspend" : "Activate"}</button>
+        <button class="btn sm" data-act="admin" data-id="${esc(i.id)}" type="button">Assign admin</button>
+      </div></td>
+    </tr>`).join("");
+}
+
+$("app").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.dataset.id;
+  if (b.dataset.act === "toggle") {
+    const next = b.dataset.status === "active" ? "suspended" : "active";
+    if (next === "suspended" && !confirm("Suspend this institution? Its users will lose access.")) return;
+    const { error } = await sb.from("institutions").update({ status: next }).eq("id", id);
+    if (error) return flash("aMsg", error.message);
+    flash("aMsg", "Institution " + next + ".", true); loadInstitutions();
+  }
+  if (b.dataset.act === "admin") {
+    const email = (prompt("Enter the email of a REGISTERED user to make school administrator:") || "").trim();
+    if (!email) return;
+    const { data: u, error: e1 } = await sb.from("profiles").select("id,role,email").ilike("email", email).maybeSingle();
+    if (e1) return flash("aMsg", e1.message);
+    if (!u) return flash("aMsg", "No registered user with that email. Ask them to register first.");
+    if (u.role === "super_admin") return flash("aMsg", "That user is a Super Administrator.");
+    const { error: e2 } = await sb.from("institution_members")
+      .upsert({ institution_id: id, user_id: u.id, role: "school_admin", status: "active" }, { onConflict: "institution_id,user_id" });
+    if (e2) return flash("aMsg", e2.message);
+    const { error: e3 } = await sb.from("profiles").update({ role: "school_admin" }).eq("id", u.id);
+    if (e3) return flash("aMsg", e3.message);
+    flash("aMsg", "School administrator assigned.", true); loadInstitutions();
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body class="grad">
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="logo" style="color:var(--navy)">EXCELLENTIA <span style="color:var(--royal)">CBT</span></div>
+    <div class="tabs">
+      <button id="tabLogin" class="on" type="button">Log in</button>
+      <button id="tabReg" type="button">Register</button>
+    </div>
+
+    <div id="loginBox">
+      <label for="lEmail">Email</label><input id="lEmail" type="email" autocomplete="email">
+      <label for="lPass">Password</label><input id="lPass" type="password" autocomplete="current-password">
+      <button id="loginBtn" class="btn" style="width:100%;margin-top:16px" type="button">Log in</button>
+      <p style="margin-top:12px;font-size:.9rem"><a href="#" id="forgot">Forgot password?</a></p>
+    </div>
+
+    <div id="regBox" class="hidden">
+      <label for="rName">Full name</label><input id="rName" autocomplete="name">
+      <label for="rPhone">Phone (optional)</label><input id="rPhone" type="tel" autocomplete="tel">
+      <label for="rEmail">Email</label><input id="rEmail" type="email" autocomplete="email">
+      <label for="rPass">Password (min 8 characters)</label><input id="rPass" type="password" autocomplete="new-password">
+      <button id="regBtn" class="btn" style="width:100%;margin-top:16px" type="button">Create account</button>
+    </div>
+
+    <div id="msg" class="msg"></div>
+    <p style="margin-top:14px;font-size:.85rem"><a href="index.html">&larr; Back to home</a></p>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const msg = (t, ok) => { const m = $("msg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+function mode(reg) {
+  $("loginBox").classList.toggle("hidden", reg); $("regBox").classList.toggle("hidden", !reg);
+  $("tabLogin").classList.toggle("on", !reg); $("tabReg").classList.toggle("on", reg); $("msg").className = "msg";
+}
+$("tabLogin").onclick = () => mode(false);
+$("tabReg").onclick = () => mode(true);
+if (new URLSearchParams(location.search).get("mode") === "register") mode(true);
+
+sb.auth.getSession().then(({ data }) => { if (data.session) location.replace("dashboard.html"); });
+
+$("loginBtn").onclick = async () => {
+  const email = $("lEmail").value.trim(), password = $("lPass").value;
+  if (!email || !password) return msg("Enter your email and password.");
+  $("loginBtn").disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $("loginBtn").disabled = false;
+  if (error) return msg(error.message);
+  location.replace("dashboard.html");
+};
+
+$("regBtn").onclick = async () => {
+  const full_name = $("rName").value.trim(), phone = $("rPhone").value.trim();
+  const email = $("rEmail").value.trim(), password = $("rPass").value;
+  if (!full_name || !email) return msg("Name and email are required.");
+  if (password.length < 8) return msg("Password must be at least 8 characters.");
+  $("regBtn").disabled = true;
+  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, phone } } });
+  $("regBtn").disabled = false;
+  if (error) return msg(error.message);
+  if (data.session) location.replace("dashboard.html");
+  else msg("Account created. Check your email to confirm, then log in.", true);
+};
+
+$("forgot").onclick = async (e) => {
+  e.preventDefault();
+  const email = $("lEmail").value.trim();
+  if (!email) return msg("Type your email above first.");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/auth.html" });
+  error ? msg(error.message) : msg("Password reset link sent. Check your email.", true);
+};
+</script>
+</body>
+</html>
