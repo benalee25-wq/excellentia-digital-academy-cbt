@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question Bank – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.tabs.sub{max-width:640px}
+.opt-row{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;margin-top:8px}
+.opt-row b{background:var(--bg);border-radius:8px;text-align:center;padding:10px 0}
+.qtext{max-width:420px;white-space:pre-wrap;word-break:break-word}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:.92rem}.chk input{width:auto}
+.pill.ready{background:#d1fae5;color:#065f46}.pill.dup{background:#fef3c7;color:#92400e}.pill.bad{background:#fee2e2;color:#991b1b}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span> · Question Bank</div>
+  <a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a>
+</div>
+
+<main class="wrap">
+  <div class="panel">
+    <label for="inst">Question bank for</label>
+    <select id="inst"></select>
+    <div class="tabs sub" style="margin-top:14px">
+      <button class="on" data-tab="list" type="button">Questions</button>
+      <button data-tab="form" type="button">Add / Edit</button>
+      <button data-tab="bulk" type="button">Bulk upload</button>
+      <button data-tab="subj" type="button">Subjects</button>
+    </div>
+  </div>
+
+  <!-- LIST -->
+  <section id="tab-list" class="panel">
+    <h2>Questions</h2>
+    <div class="row2">
+      <div><label for="fSubj">Subject</label><select id="fSubj"><option value="">All subjects</option></select></div>
+      <div><label for="fDiff">Difficulty</label><select id="fDiff"><option value="">All</option><option>easy</option><option>medium</option><option>hard</option></select></div>
+    </div>
+    <label for="fText">Search question text</label><input id="fText" placeholder="Type to search">
+    <button id="fGo" class="btn sm" style="margin-top:10px" type="button">Search</button>
+    <div class="scroll" style="margin-top:12px"><table>
+      <thead><tr><th>Question</th><th>Subject / Topic</th><th>Level</th><th>Actions</th></tr></thead>
+      <tbody id="qBody"></tbody></table></div>
+    <div class="pager"><button id="prev" class="btn sm" type="button">Prev</button><span id="pg"></span><button id="next" class="btn sm" type="button">Next</button></div>
+    <div id="lMsg" class="msg"></div>
+  </section>
+
+  <!-- FORM -->
+  <section id="tab-form" class="panel hidden">
+    <h2 id="formTitle">Add a question</h2>
+    <div class="row2">
+      <div><label for="qSubj">Subject *</label><input id="qSubj" list="dlSubj" autocomplete="off"><datalist id="dlSubj"></datalist></div>
+      <div><label for="qTopic">Topic</label><input id="qTopic" list="dlTopic" autocomplete="off"><datalist id="dlTopic"></datalist></div>
+      <div><label for="qDiff">Difficulty</label><select id="qDiff"><option>easy</option><option selected>medium</option><option>hard</option></select></div>
+      <div><label for="qClass">Class / level</label><input id="qClass" placeholder="e.g. SS3"></div>
+      <div><label for="qYear">Exam year</label><input id="qYear" type="number" min="1980" max="2100"></div>
+      <div><label for="qMarks">Marks</label><input id="qMarks" type="number" min="0" step="0.5" value="1"></div>
+    </div>
+    <label for="qText">Question *</label><textarea id="qText" rows="4" style="width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font:inherit"></textarea>
+    <label for="qImg">Image (optional)</label><input id="qImg" type="file" accept="image/png,image/jpeg,image/webp">
+    <div id="imgNote" style="font-size:.85rem;color:var(--muted);margin-top:4px"></div>
+    <div id="opts"></div>
+    <label for="qCorrect">Correct answer *</label>
+    <select id="qCorrect"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option></select>
+    <label for="qExpl">Explanation (shown only after the exam)</label>
+    <textarea id="qExpl" rows="3" style="width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font:inherit"></textarea>
+    <div class="chk"><input id="qPrac" type="checkbox"><label for="qPrac" style="margin:0">Allow students to use this in Practice mode</label></div>
+    <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+      <button id="qSave" class="btn" type="button">Save question</button>
+      <button id="qReset" class="btn sm" style="background:#64748b" type="button">Clear form</button>
+    </div>
+    <div id="fMsg" class="msg"></div>
+  </section>
+
+  <!-- BULK -->
+  <section id="tab-bulk" class="panel hidden">
+    <h2>Bulk upload (CSV or Excel)</h2>
+    <div class="note">Columns: subject, topic, difficulty, class_level, exam_year, marks, question, option_a, option_b, option_c, option_d, option_e, correct, explanation. Required: subject, question, at least two options, correct (A–E).</div>
+    <div style="margin:12px 0"><button id="tpl" class="btn sm" type="button">Download CSV template</button></div>
+    <label for="bFile">Choose file (.csv, .xlsx)</label><input id="bFile" type="file" accept=".csv,.xlsx,.xls">
+    <div class="chk"><input id="bPrac" type="checkbox"><label for="bPrac" style="margin:0">Make imported questions available in Practice mode</label></div>
+    <div id="bSummary" style="margin-top:12px"></div>
+    <div class="scroll"><table id="bTable" class="hidden"><thead><tr><th>Row</th><th>Question</th><th>Subject</th><th>Status</th></tr></thead><tbody id="bBody"></tbody></table></div>
+    <button id="bGo" class="btn ok hidden" style="margin-top:14px" type="button">Confirm import</button>
+    <div id="bMsg" class="msg"></div>
+  </section>
+
+  <!-- SUBJECTS -->
+  <section id="tab-subj" class="panel hidden">
+    <h2>Subjects and topics</h2>
+    <div class="row2">
+      <div><label for="sName">New subject</label><input id="sName"><button id="sAdd" class="btn sm" style="margin-top:8px" type="button">Add subject</button></div>
+      <div><label for="tSubj">Add topic to</label><select id="tSubj"></select>
+        <input id="tName" placeholder="Topic name" style="margin-top:8px"><button id="tAdd" class="btn sm" style="margin-top:8px" type="button">Add topic</button></div>
+    </div>
+    <div id="sList" style="margin-top:16px"></div>
+    <div id="sMsg" class="msg"></div>
+  </section>
+</main>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const PAGE = 15, LETTERS = ["A", "B", "C", "D", "E"];
+let me, instId = null, subjects = [], page = 0, total = 0, editId = null, imgUrl = null, bulkRows = [];
+
+const flash = (id, t, ok) => { const m = $(id); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+const clear = (id) => ($(id).className = "msg");
+
+/* ---------- init ---------- */
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["super_admin", "school_admin", "teacher"].includes(p.role)) return location.replace("dashboard.html");
+  me = p;
+  let opts = [];
+  if (p.role === "super_admin") {
+    opts.push({ id: "", name: "Platform-wide bank" });
+    const { data } = await sb.from("institutions").select("id,name").order("name");
+    (data || []).forEach((i) => opts.push(i));
+  } else {
+    const { data } = await sb.from("institution_members").select("institution_id, institutions(name)")
+      .eq("user_id", p.id).in("role", ["school_admin", "teacher"]).eq("status", "active");
+    (data || []).forEach((m) => opts.push({ id: m.institution_id, name: m.institutions?.name || "Institution" }));
+  }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">You are not linked to an institution yet. Ask your administrator to add you.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = changeInst;
+  changeInst();
+})();
+
+async function changeInst() {
+  instId = $("inst").value || null;
+  page = 0; await loadSubjects(); loadQuestions(); resetForm();
+}
+
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+function showTab(t) {
+  document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  ["list", "form", "bulk", "subj"].forEach((x) => $("tab-" + x).classList.toggle("hidden", x !== t));
+}
+
+/* ---------- subjects ---------- */
+async function loadSubjects() {
+  let q = sb.from("subjects").select("id,name,topics(id,name,parent_id)").order("name");
+  q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  const { data, error } = await q;
+  subjects = error ? [] : data;
+  const opt = subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+  $("fSubj").innerHTML = '<option value="">All subjects</option>' + opt;
+  $("tSubj").innerHTML = opt;
+  $("dlSubj").innerHTML = subjects.map((s) => `<option value="${esc(s.name)}">`).join("");
+  $("sList").innerHTML = subjects.length ? subjects.map((s) => `
+    <div style="padding:10px 0;border-top:1px solid var(--line)">
+      <b>${esc(s.name)}</b> <button class="btn sm danger" data-delsub="${esc(s.id)}" type="button">Delete</button>
+      <div style="margin-top:6px;color:var(--muted);font-size:.9rem">${(s.topics || []).map((t) => esc(t.name)).join(" · ") || "No topics yet"}</div>
+    </div>`).join("") : "<p>No subjects yet. Add one, or upload questions and they will be created automatically.</p>";
+}
+$("qSubj").addEventListener("input", () => {
+  const s = subjects.find((x) => x.name.toLowerCase() === $("qSubj").value.trim().toLowerCase());
+  $("dlTopic").innerHTML = (s?.topics || []).map((t) => `<option value="${esc(t.name)}">`).join("");
+});
+$("sAdd").onclick = async () => {
+  const name = $("sName").value.trim(); if (!name) return flash("sMsg", "Enter a subject name.");
+  const { error } = await sb.from("subjects").insert({ institution_id: instId, name });
+  if (error) return flash("sMsg", error.code === "23505" ? "That subject already exists." : error.message);
+  $("sName").value = ""; flash("sMsg", "Subject added.", true); loadSubjects();
+};
+$("tAdd").onclick = async () => {
+  const name = $("tName").value.trim(), subject_id = $("tSubj").value;
+  if (!name || !subject_id) return flash("sMsg", "Choose a subject and enter a topic.");
+  const { error } = await sb.from("topics").insert({ subject_id, name });
+  if (error) return flash("sMsg", error.message);
+  $("tName").value = ""; flash("sMsg", "Topic added.", true); loadSubjects();
+};
+$("sList").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-delsub]"); if (!b) return;
+  if (!confirm("Delete this subject and its topics?")) return;
+  const { error } = await sb.from("subjects").delete().eq("id", b.dataset.delsub);
+  if (error) return flash("sMsg", error.code === "23503" ? "This subject still has questions. Delete those first." : error.message);
+  flash("sMsg", "Subject deleted.", true); loadSubjects();
+});
+
+/* ---------- list ---------- */
+async function loadQuestions() {
+  clear("lMsg");
+  let q = sb.from("questions").select("id,question_text,difficulty,exam_year,class_level,practice_visible,subjects(name),topics(name)", { count: "exact" })
+    .order("created_at", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
+  q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  if ($("fSubj").value) q = q.eq("subject_id", $("fSubj").value);
+  if ($("fDiff").value) q = q.eq("difficulty", $("fDiff").value);
+  const term = $("fText").value.trim().replace(/[%,()]/g, " ");
+  if (term) q = q.ilike("question_text", `%${term}%`);
+  const { data, count, error } = await q;
+  if (error) { $("qBody").innerHTML = ""; return flash("lMsg", error.message); }
+  total = count || 0;
+  $("qBody").innerHTML = data.length ? data.map((r) => `<tr>
+    <td class="qtext">${esc(r.question_text.length > 160 ? r.question_text.slice(0, 160) + "…" : r.question_text)}</td>
+    <td>${esc(r.subjects?.name)}<br><small style="color:var(--muted)">${esc(r.topics?.name || "")}</small></td>
+    <td>${esc(r.difficulty)}${r.exam_year ? "<br><small>" + esc(r.exam_year) + "</small>" : ""}${r.class_level ? "<br><small>" + esc(r.class_level) + "</small>" : ""}</td>
+    <td><div class="actions"><button class="btn sm" data-edit="${esc(r.id)}" type="button">Edit</button>
+    <button class="btn sm danger" data-del="${esc(r.id)}" type="button">Delete</button></div></td></tr>`).join("")
+    : '<tr><td colspan="4">No questions found.</td></tr>';
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  $("pg").textContent = `Page ${page + 1} of ${pages} (${total})`;
+  $("prev").disabled = page === 0; $("next").disabled = page + 1 >= pages;
+}
+$("fGo").onclick = () => { page = 0; loadQuestions(); };
+$("prev").onclick = () => { page--; loadQuestions(); };
+$("next").onclick = () => { page++; loadQuestions(); };
+
+$("qBody").addEventListener("click", async (e) => {
+  const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-del]");
+  if (del) {
+    if (!confirm("Delete this question permanently?")) return;
+    const { error } = await sb.from("questions").delete().eq("id", del.dataset.del);
+    if (error) return flash("lMsg", error.code === "23503" ? "This question is used in an examination and cannot be deleted." : error.message);
+    flash("lMsg", "Question deleted.", true); loadQuestions();
+  }
+  if (ed) editQuestion(ed.dataset.edit);
+});
+
+/* ---------- form ---------- */
+function buildOpts() {
+  $("opts").innerHTML = LETTERS.map((l) => `<div class="opt-row"><b>${l}</b><input id="o${l}" placeholder="Option ${l}${l === "E" ? " (optional)" : ""}"></div>`).join("");
+}
+function resetForm() {
+  editId = null; imgUrl = null; buildOpts();
+  ["qSubj", "qTopic", "qClass", "qYear", "qText", "qExpl", "qImg"].forEach((i) => ($(i).value = ""));
+  $("qMarks").value = 1; $("qDiff").value = "medium"; $("qCorrect").value = "A"; $("qPrac").checked = false;
+  $("qSubj").disabled = false; $("formTitle").textContent = "Add a question"; $("imgNote").textContent = ""; clear("fMsg");
+}
+$("qReset").onclick = resetForm;
+
+async function editQuestion(id) {
+  const { data: q, error } = await sb.from("questions").select("*, subjects(name), topics(name)").eq("id", id).single();
+  if (error) return flash("lMsg", error.message);
+  const [{ data: opts }, { data: key }] = await Promise.all([
+    sb.from("question_options").select("id,label,option_text").eq("question_id", id).order("label"),
+    sb.from("question_answer_keys").select("correct_option,explanation").eq("question_id", id).maybeSingle(),
+  ]);
+  resetForm(); editId = id; imgUrl = q.image_url;
+  $("formTitle").textContent = "Edit question";
+  $("qSubj").value = q.subjects?.name || ""; $("qSubj").disabled = true;
+  $("qSubj").dispatchEvent(new Event("input"));
+  $("qTopic").value = q.topics?.name || ""; $("qDiff").value = q.difficulty;
+  $("qClass").value = q.class_level || ""; $("qYear").value = q.exam_year || ""; $("qMarks").value = q.marks;
+  $("qText").value = q.question_text; $("qPrac").checked = q.practice_visible; $("qExpl").value = key?.explanation || "";
+  (opts || []).forEach((o) => { if ($("o" + o.label)) $("o" + o.label).value = o.option_text; if (key && key.correct_option === o.id) $("qCorrect").value = o.label; });
+  if (q.image_url) $("imgNote").textContent = "Current image kept unless you choose a new one.";
+  showTab("form");
+}
+
+$("qSave").onclick = async () => {
+  const text = $("qText").value.trim();
+  if (!$("qSubj").value.trim() || !text) return flash("fMsg", "Subject and question are required.");
+  const options = LETTERS.map((l) => ({ label: l, text: $("o" + l).value }));
+  $("qSave").disabled = true;
+  try {
+    const f = $("qImg").files[0];
+    if (f) {
+      if (f.size > 2 * 1024 * 1024) throw new Error("Image must be under 2 MB.");
+      const ext = (f.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = `${instId || "platform"}/${crypto.randomUUID()}.${ext}`;
+      const { error: ue } = await sb.storage.from("question-images").upload(path, f, { contentType: f.type });
+      if (ue) throw ue;
+      imgUrl = sb.storage.from("question-images").getPublicUrl(path).data.publicUrl;
+    }
+    const p = { institution_id: instId, subject: $("qSubj").value.trim(), topic: $("qTopic").value.trim(),
+      difficulty: $("qDiff").value, class_level: $("qClass").value, exam_year: $("qYear").value, marks: $("qMarks").value,
+      question_text: text, image_url: imgUrl, explanation: $("qExpl").value, practice_visible: $("qPrac").checked,
+      options, correct: $("qCorrect").value };
+    const { error } = editId ? await sb.rpc("update_question", { qid: editId, p }) : await sb.rpc("create_question", { p });
+    if (error) throw error;
+    flash("fMsg", editId ? "Question updated." : "Question saved.", true);
+    const wasEdit = !!editId; await loadSubjects(); loadQuestions();
+    if (wasEdit) { resetForm(); showTab("list"); } else { const s = $("qSubj").value; resetForm(); $("qSubj").value = s; flash("fMsg", "Question saved. Add another.", true); }
+  } catch (e) { flash("fMsg", e.message || String(e)); }
+  $("qSave").disabled = false;
+};
+
+/* ---------- bulk ---------- */
+$("tpl").onclick = () => {
+  const csv = 'subject,topic,difficulty,class_level,exam_year,marks,question,option_a,option_b,option_c,option_d,option_e,correct,explanation\n' +
+    'Mathematics,Algebra,easy,SS1,2020,1,"Solve 2x + 4 = 10",x = 2,x = 3,x = 4,x = 5,,B,"2x = 6 so x = 3"\n' +
+    'English,Vocabulary,medium,SS2,2019,1,"Choose the word nearest in meaning to ""abundant"".",scarce,plentiful,tiny,costly,,B,"Abundant means plentiful"\n';
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "excellentia-questions-template.csv"; a.click();
+};
+
+const normText = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+$("bFile").onchange = async (e) => {
+  const f = e.target.files[0]; bulkRows = []; $("bTable").classList.add("hidden"); $("bGo").classList.add("hidden"); clear("bMsg"); $("bSummary").textContent = "";
+  if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    if (!raw.length) throw new Error("The file has no data rows.");
+    if (raw.length > 1000) throw new Error("Maximum 1000 rows per upload. Split the file.");
+    const rows = raw.map((r, i) => {
+      const k = {}; Object.keys(r).forEach((h) => (k[String(h).toLowerCase().replace(/[^a-z]/g, "")] = String(r[h]).trim()));
+      const g = (...n) => { for (const x of n) if (k[x] !== undefined && k[x] !== "") return k[x]; return ""; };
+      const options = LETTERS.map((l) => ({ label: l, text: g("option" + l.toLowerCase(), l.toLowerCase()) }));
+      return { row_no: i + 2, institution_id: instId, subject: g("subject"), topic: g("topic"), difficulty: g("difficulty").toLowerCase(),
+        class_level: g("classlevel", "class", "level"), exam_year: g("examyear", "year"), marks: g("marks"),
+        question_text: g("question", "questiontext"), explanation: g("explanation"), correct: g("correct", "correctanswer", "answer").toUpperCase(),
+        options, practice_visible: $("bPrac").checked, status: "ready", error: "" };
+    });
+    const seen = new Set();
+    rows.forEach((r) => {
+      const filled = r.options.filter((o) => o.text).map((o) => o.label);
+      if (!r.subject) r.error = "Missing subject";
+      else if (!r.question_text) r.error = "Missing question";
+      else if (filled.length < 2) r.error = "Needs at least two options";
+      else if (!filled.includes(r.correct)) r.error = "Correct answer must match a filled option";
+      else if (!["", "easy", "medium", "hard"].includes(r.difficulty)) r.error = "Difficulty must be easy, medium or hard";
+      else if (r.exam_year && !/^\d{4}$/.test(r.exam_year)) r.error = "Exam year must be 4 digits";
+      else if (r.marks && isNaN(Number(r.marks))) r.error = "Marks must be a number";
+      if (r.error) { r.status = "bad"; return; }
+      const key = normText(r.subject) + "|" + normText(r.question_text);
+      if (seen.has(key)) { r.status = "dup"; r.error = "Repeated in this file"; } else seen.add(key);
+    });
+    const check = rows.filter((r) => r.status === "ready");
+    if (check.length) {
+      const { data, error } = await sb.rpc("find_duplicates", { inst: instId, texts: check.map((r) => r.question_text) });
+      if (error) throw error;
+      (data || []).forEach((i) => { check[i].status = "dup"; check[i].error = "Already in question bank"; });
+    }
+    bulkRows = rows; renderPreview();
+  } catch (err) { flash("bMsg", err.message || String(err)); }
+};
+
+function renderPreview() {
+  const c = { ready: 0, dup: 0, bad: 0 }; bulkRows.forEach((r) => c[r.status]++);
+  $("bSummary").innerHTML = `<b>${c.ready}</b> ready · <b>${c.dup}</b> duplicates (skipped) · <b>${c.bad}</b> errors (skipped)`;
+  $("bBody").innerHTML = bulkRows.slice(0, 300).map((r) => `<tr><td>${esc(r.row_no)}</td>
+    <td class="qtext">${esc(r.question_text.slice(0, 90))}</td><td>${esc(r.subject)}</td>
+    <td><span class="pill ${r.status}">${r.status === "ready" ? "Ready" : r.status === "dup" ? "Duplicate" : "Error"}</span>${r.error ? "<br><small>" + esc(r.error) + "</small>" : ""}</td></tr>`).join("");
+  $("bTable").classList.remove("hidden");
+  $("bGo").classList.toggle("hidden", c.ready === 0);
+  $("bGo").textContent = `Confirm import of ${c.ready} question${c.ready === 1 ? "" : "s"}`;
+  if (bulkRows.length > 300) $("bSummary").innerHTML += `<br><small>Showing the first 300 rows.</small>`;
+}
+
+$("bGo").onclick = async () => {
+  const ready = bulkRows.filter((r) => r.status === "ready"); if (!ready.length) return;
+  ready.forEach((r) => (r.practice_visible = $("bPrac").checked));
+  $("bGo").disabled = true; let ok = 0; const fails = [];
+  for (let i = 0; i < ready.length; i += 100) {
+    const chunk = ready.slice(i, i + 100).map(({ status, error, ...rest }) => rest);
+    const { data, error } = await sb.rpc("import_questions", { rows: chunk });
+    if (error) { fails.push("Batch starting row " + chunk[0].row_no + ": " + error.message); continue; }
+    data.forEach((d) => (d.ok ? ok++ : fails.push(`Row ${d.row}: ${d.error}`)));
+    $("bBody").innerHTML = ""; $("bSummary").textContent = `Importing… ${Math.min(i + 100, ready.length)} of ${ready.length}`;
+  }
+  $("bGo").disabled = false; $("bGo").classList.add("hidden"); $("bTable").classList.add("hidden"); $("bFile").value = ""; bulkRows = [];
+  $("bSummary").textContent = "";
+  flash("bMsg", `Imported ${ok} question${ok === 1 ? "" : "s"}.` + (fails.length ? ` ${fails.length} failed: ` + fails.slice(0, 10).join(" | ") : ""), !fails.length);
+  await loadSubjects(); loadQuestions();
+};
+
+buildOpts();
+</script>
+</body>
+</html>
