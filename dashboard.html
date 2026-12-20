@@ -34,6 +34,11 @@ $("logout").onclick = async () => { await sb.auth.signOut(); location.replace("a
   me = p;
   $("whoName").textContent = p.full_name || p.email;
   $("whoRole").textContent = p.role.replace("_", " ");
+  if (["super_admin", "school_admin", "teacher"].includes(p.role)) {
+    const a = document.createElement("a");
+    a.href = "questions.html"; a.className = "btn cyan sm"; a.textContent = "Question bank";
+    $("logout").before(a);
+  }
   if (p.role === "super_admin") return superAdmin();
   return otherRoles();
 })();
