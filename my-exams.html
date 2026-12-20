@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Examinations – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h3{color:var(--navy2);margin-bottom:4px}.meta{color:var(--muted);font-size:.9rem;margin-bottom:12px}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span></div>
+  <div style="display:flex;align-items:center;gap:10px"><div class="who"><b id="who">…</b><span>student</span></div>
+  <button id="logout" class="btn ghost sm" type="button">Log out</button></div>
+</div>
+<main class="wrap">
+  <h2 style="margin-bottom:12px;color:var(--navy2)">My examinations</h2>
+  <div id="list"><p>Loading…</p></div>
+  <div class="note" style="margin-top:8px">Practice mode, performance charts and revision materials arrive in later phases.</div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+$("logout").onclick = async () => { await sb.auth.signOut(); location.replace("auth.html"); };
+const fmt = (d) => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("full_name,role").eq("id", session.user.id).single();
+  $("who").textContent = p?.full_name || "Student";
+  const { data, error } = await sb.rpc("list_my_exams");
+  if (error) return ($("list").innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  if (!data.length) return ($("list").innerHTML = '<div class="panel">No examinations are available to you right now.</div>');
+  const now = Date.now();
+  $("list").innerHTML = data.map((x) => {
+    let act = "";
+    if (x.session_status === "in_progress" && new Date(x.deadline_at) > now)
+      act = `<a class="btn ok" href="take.html?exam=${esc(x.id)}">Resume examination</a>`;
+    else if (x.session_status)
+      act = x.result_visible ? `<a class="btn" href="result.html?session=${esc(x.session_id)}">View result</a>`
+                             : `<a class="btn" href="result.html?session=${esc(x.session_id)}">Submitted · check result</a>`;
+    else if (x.starts_at && new Date(x.starts_at) > now) act = `<button class="btn" disabled type="button">Opens ${esc(fmt(x.starts_at))}</button>`;
+    else if (x.ends_at && new Date(x.ends_at) < now) act = `<button class="btn" disabled type="button">Ended</button>`;
+    else act = `<a class="btn" href="take.html?exam=${esc(x.id)}">Start examination</a>`;
+    return `<div class="card"><h3>${esc(x.title)}</h3>
+      <div class="meta">${esc(x.total_questions)} questions · ${esc(x.duration_min)} minutes${x.is_paid ? " · Premium" : ""}${x.ends_at ? "<br>Start before " + esc(fmt(x.ends_at)) : ""}</div>${act}</div>`;
+  }).join("");
+})();
+</script>
+</body>
+</html>

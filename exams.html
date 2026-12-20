@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examinations – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font:inherit}
+.subrow{display:grid;grid-template-columns:1fr 100px 40px;gap:8px;margin-top:8px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:.92rem}.chk input{width:auto}
+.pill.draft{background:#e2e8f0;color:#334155}.pill.open{background:#d1fae5;color:#065f46}.pill.scheduled{background:#dbeafe;color:#1e40af}.pill.closed{background:#fee2e2;color:#991b1b}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span> · Examinations</div>
+  <a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a>
+</div>
+<main class="wrap">
+  <div class="panel">
+    <label for="inst">Examinations for</label><select id="inst"></select>
+    <div style="margin-top:12px"><button id="newBtn" class="btn" type="button">+ New examination</button>
+    <button id="maint" class="btn sm" style="background:#64748b;margin-left:8px" type="button">Auto-submit expired sessions</button></div>
+    <div id="gMsg" class="msg"></div>
+  </div>
+
+  <section id="builder" class="panel hidden">
+    <h2>New examination</h2>
+    <label for="eTitle">Title *</label><input id="eTitle" placeholder="e.g. JAMB Mock 1">
+    <div class="row2">
+      <div><label for="eCat">Category</label><select id="eCat"></select></div>
+      <div><label for="eDur">Duration (minutes) *</label><input id="eDur" type="number" min="1" value="120"></div>
+      <div><label for="eMarks">Marks per question</label><input id="eMarks" type="number" min="0" step="0.5" value="1"></div>
+      <div><label for="eNeg">Negative marking (per wrong answer)</label><input id="eNeg" type="number" min="0" step="0.25" value="0"></div>
+      <div><label for="eStart">Opens at (optional)</label><input id="eStart" type="datetime-local"></div>
+      <div><label for="eEnd">Last time to start (optional)</label><input id="eEnd" type="datetime-local"></div>
+      <div><label for="eRel">Result release</label>
+        <select id="eRel"><option value="immediate">Immediately</option><option value="scheduled">At a set time</option><option value="manual">When I release them</option></select></div>
+      <div id="relAtBox" class="hidden"><label for="eRelAt">Release time</label><input id="eRelAt" type="datetime-local"></div>
+      <div><label for="eStatus">Status</label>
+        <select id="eStatus"><option value="draft">Draft (hidden)</option><option value="open">Open</option><option value="scheduled">Scheduled</option></select></div>
+    </div>
+    <div class="chk"><input id="eShufQ" type="checkbox"><label for="eShufQ" style="margin:0">Shuffle questions within each subject</label></div>
+    <div class="chk"><input id="eShufO" type="checkbox"><label for="eShufO" style="margin:0">Shuffle answer options</label></div>
+    <div class="chk"><input id="eRev" type="checkbox" checked><label for="eRev" style="margin:0">Let students review answers after results are released</label></div>
+    <label for="eInst">Instructions shown before the exam</label>
+    <textarea id="eInst" rows="4" placeholder="Leave empty for the standard instructions"></textarea>
+    <h2 style="margin-top:18px">Subjects and number of questions</h2>
+    <div id="subRows"></div>
+    <button id="addSub" class="btn sm" style="margin-top:10px" type="button">+ Add subject</button>
+    <div class="note" style="margin-top:12px">Questions are picked at random from your question bank. Students must be members of the institution to sit an institution exam.</div>
+    <div style="margin-top:14px;display:flex;gap:10px"><button id="save" class="btn ok" type="button">Create examination</button>
+    <button id="cancel" class="btn sm" style="background:#64748b" type="button">Cancel</button></div>
+    <div id="bMsg" class="msg"></div>
+  </section>
+
+  <section class="panel"><h2>Examinations</h2>
+    <div class="scroll"><table><thead><tr><th>Title</th><th>Status</th><th>Setup</th><th>Sessions</th><th>Actions</th></tr></thead>
+    <tbody id="eBody"></tbody></table></div>
+  </section>
+
+  <section id="resPanel" class="panel hidden">
+    <h2 id="resTitle">Results</h2><div id="resSum" style="margin-bottom:10px"></div>
+    <div class="scroll"><table><thead><tr><th>Student</th><th>Score</th><th>%</th><th>Grade</th><th>Time</th><th>Released</th><th>Flags</th></tr></thead><tbody id="resBody"></tbody></table></div>
+    <div id="resBtns" style="margin-top:12px"></div>
+  </section>
+</main>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (id, t, ok) => { const m = $(id); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+let me, instId = null, subjects = [], cats = [], resExam = null;
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["super_admin", "school_admin", "teacher"].includes(p.role)) return location.replace("dashboard.html");
+  me = p; let opts = [];
+  if (p.role === "super_admin") {
+    opts.push({ id: "", name: "Platform-wide examinations" });
+    const { data } = await sb.from("institutions").select("id,name").order("name"); (data || []).forEach((i) => opts.push(i));
+  } else {
+    const { data } = await sb.from("institution_members").select("institution_id, institutions(name)")
+      .eq("user_id", p.id).in("role", ["school_admin", "teacher"]).eq("status", "active");
+    (data || []).forEach((m) => opts.push({ id: m.institution_id, name: m.institutions?.name || "Institution" }));
+  }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">You are not linked to an institution yet.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = changeInst;
+  const { data: c } = await sb.from("exam_categories").select("*").eq("is_active", true).order("name"); cats = c || [];
+  $("eCat").innerHTML = '<option value="">None</option>' + cats.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  changeInst();
+})();
+
+$("eCat").onchange = () => { const c = cats.find((x) => x.id === $("eCat").value); if (c) $("eDur").value = c.default_duration_min; };
+$("eRel").onchange = () => $("relAtBox").classList.toggle("hidden", $("eRel").value !== "scheduled");
+
+async function changeInst() {
+  instId = $("inst").value || null; $("builder").classList.add("hidden"); $("resPanel").classList.add("hidden");
+  let q = sb.from("subjects").select("id,name").order("name");
+  q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  subjects = (await q).data || []; loadExams();
+}
+
+/* ---------- builder ---------- */
+function addSubRow() {
+  const d = document.createElement("div"); d.className = "subrow";
+  d.innerHTML = `<select class="sSel">${subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>
+    <input class="sCnt" type="number" min="1" value="40" aria-label="Number of questions"><button class="btn sm danger" type="button" aria-label="Remove">×</button>`;
+  d.querySelector("button").onclick = () => d.remove(); $("subRows").appendChild(d);
+}
+$("addSub").onclick = () => { if (!subjects.length) return flash("bMsg", "Add questions to the bank first, so subjects exist."); addSubRow(); };
+$("newBtn").onclick = () => {
+  if (!subjects.length) return flash("gMsg", "This bank has no subjects yet. Add questions first.");
+  $("gMsg").className = "msg"; $("subRows").innerHTML = ""; addSubRow(); $("builder").classList.remove("hidden"); $("builder").scrollIntoView();
+};
+$("cancel").onclick = () => $("builder").classList.add("hidden");
+const iso = (v) => (v ? new Date(v).toISOString() : null);
+
+$("save").onclick = async () => {
+  const title = $("eTitle").value.trim(); if (!title) return flash("bMsg", "Enter a title.");
+  const rows = [...document.querySelectorAll(".subrow")].map((r) => ({ id: r.querySelector(".sSel").value, n: parseInt(r.querySelector(".sCnt").value, 10) }));
+  if (!rows.length || rows.some((r) => !r.n || r.n < 1)) return flash("bMsg", "Add at least one subject with a question count.");
+  if (new Set(rows.map((r) => r.id)).size !== rows.length) return flash("bMsg", "Each subject can only be added once.");
+  const rel = $("eRel").value; if (rel === "scheduled" && !$("eRelAt").value) return flash("bMsg", "Choose the release time.");
+  $("save").disabled = true;
+  try {
+    const total = rows.reduce((a, r) => a + r.n, 0);
+    const { data: ex, error } = await sb.from("examinations").insert({
+      institution_id: instId, category_id: $("eCat").value || null, title, instructions: $("eInst").value.trim() || null,
+      duration_min: parseInt($("eDur").value, 10) || 120, total_questions: total, marks_per_question: Number($("eMarks").value) || 1,
+      negative_marking: Number($("eNeg").value) || 0, shuffle_questions: $("eShufQ").checked, shuffle_options: $("eShufO").checked,
+      show_review: $("eRev").checked, starts_at: iso($("eStart").value), ends_at: iso($("eEnd").value),
+      result_release: rel, results_release_at: rel === "scheduled" ? iso($("eRelAt").value) : null,
+      status: $("eStatus").value, created_by: me.id }).select("id").single();
+    if (error) throw error;
+    const { error: e2 } = await sb.from("examination_subjects").insert(rows.map((r, i) => ({ examination_id: ex.id, subject_id: r.id, question_count: r.n, sort_order: i })));
+    if (e2) throw e2;
+    const short = [];
+    for (const r of rows) {
+      const { data: added, error: e3 } = await sb.rpc("auto_pick_questions", { p_exam: ex.id, p_subject: r.id, p_count: r.n });
+      if (e3) throw e3;
+      if (added < r.n) short.push(`${subjects.find((s) => s.id === r.id)?.name}: only ${added} of ${r.n} available`);
+    }
+    flash("bMsg", short.length ? "Created, but some subjects have too few questions (" + short.join("; ") + "). Add more questions, then create again, or keep it as a shorter exam." : "Examination created.", !short.length);
+    loadExams();
+  } catch (e) { flash("bMsg", e.message || String(e)); }
+  $("save").disabled = false;
+};
+
+/* ---------- list ---------- */
+async function loadExams() {
+  let q = sb.from("examinations").select("id,title,status,duration_min,total_questions,result_release,examination_sessions(count)").order("created_at", { ascending: false });
+  q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  const { data, error } = await q;
+  if (error) { $("eBody").innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; return; }
+  $("eBody").innerHTML = data.length ? data.map((x) => `<tr>
+    <td><b>${esc(x.title)}</b></td><td><span class="pill ${esc(x.status)}">${esc(x.status)}</span></td>
+    <td>${esc(x.total_questions)} Qs · ${esc(x.duration_min)} min<br><small>Results: ${esc(x.result_release)}</small></td>
+    <td>${esc(x.examination_sessions?.[0]?.count ?? 0)}</td>
+    <td><div class="actions">
+      ${x.status !== "open" ? `<button class="btn sm ok" data-st="open" data-id="${esc(x.id)}" type="button">Open</button>` : ""}
+      ${x.status === "open" ? `<button class="btn sm danger" data-st="closed" data-id="${esc(x.id)}" type="button">Close</button>` : ""}
+      <button class="btn sm" data-res="${esc(x.id)}" data-t="${esc(x.title)}" type="button">Results</button>
+      <button class="btn sm danger" data-del="${esc(x.id)}" type="button">Delete</button></div></td></tr>`).join("")
+    : '<tr><td colspan="5">No examinations yet.</td></tr>';
+}
+$("eBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.st) { const { error } = await sb.from("examinations").update({ status: b.dataset.st }).eq("id", b.dataset.id); error ? flash("gMsg", error.message) : loadExams(); }
+  if (b.dataset.del) {
+    if (!confirm("Delete this examination and ALL its sessions and results? This cannot be undone.")) return;
+    const { error } = await sb.from("examinations").delete().eq("id", b.dataset.del); error ? flash("gMsg", error.message) : (flash("gMsg", "Deleted.", true), loadExams());
+  }
+  if (b.dataset.res) showResults(b.dataset.res, b.dataset.t);
+});
+
+$("maint").onclick = async () => {
+  const { data, error } = await sb.rpc("run_exam_maintenance");
+  error ? flash("gMsg", error.message) : flash("gMsg", `${data} expired session(s) auto-submitted. Scheduled results published if due.`, true); loadExams();
+};
+
+/* ---------- results ---------- */
+async function showResults(id, title) {
+  resExam = id; $("resTitle").textContent = "Results: " + title; $("resPanel").classList.remove("hidden"); $("resPanel").scrollIntoView();
+  const [{ data: rs, error }, { data: ss }] = await Promise.all([
+    sb.from("examination_results").select("percentage,total_marks,grade,time_used_sec,is_published,session_id,profiles(full_name,email)").eq("examination_id", id).order("percentage", { ascending: false }),
+    sb.from("examination_sessions").select("id,status,flags").eq("examination_id", id)]);
+  if (error) return ($("resBody").innerHTML = `<tr><td colspan="7">${esc(error.message)}</td></tr>`);
+  const flags = {}; (ss || []).forEach((s) => (flags[s.id] = (s.flags || []).filter((f) => f.e !== "heartbeat").length));
+  const inprog = (ss || []).filter((s) => s.status === "in_progress").length;
+  const avg = rs.length ? (rs.reduce((a, r) => a + Number(r.percentage), 0) / rs.length).toFixed(1) : "–";
+  $("resSum").innerHTML = `<b>${rs.length}</b> submitted · <b>${inprog}</b> in progress · average <b>${avg}%</b>`;
+  $("resBody").innerHTML = rs.length ? rs.map((r) => `<tr><td>${esc(r.profiles?.full_name || r.profiles?.email)}</td><td>${esc(r.total_marks)}</td><td>${esc(r.percentage)}</td><td>${esc(r.grade)}</td>
+    <td>${Math.round((r.time_used_sec || 0) / 60)} min</td><td>${r.is_published ? "Yes" : "No"}</td><td>${flags[r.session_id] || 0}</td></tr>`).join("") : '<tr><td colspan="7">No submissions yet.</td></tr>';
+  $("resBtns").innerHTML = `<button id="relBtn" class="btn ok sm" type="button">Release results now</button>
+    <small style="display:block;margin-top:8px;color:var(--muted)">Flags count browser events such as tab switches or lost connection. They are for your review only and prove nothing on their own.</small>`;
+  $("relBtn").onclick = async () => {
+    const { data, error } = await sb.rpc("release_results", { p_exam: resExam });
+    error ? flash("gMsg", error.message) : (flash("gMsg", `${data} result(s) released.`, true), showResults(resExam, title));
+  };
+}
+</script>
+</body>
+</html>

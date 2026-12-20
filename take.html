@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examination – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+/* Exam screen: calm, no animation */
+body{background:#eef2f9}
+.xhead{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 14px}
+.xhead .t{font-weight:700}.xhead small{opacity:.8;display:block}
+.timer{font-size:1.5rem;font-weight:800;font-variant-numeric:tabular-nums;background:#12306f;padding:4px 12px;border-radius:8px}
+.timer.low{background:var(--bad)}
+.net{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22c55e;margin-right:6px}.net.off{background:#ef4444}
+.xwrap{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:860px){.xwrap{grid-template-columns:1fr 300px}}
+.qcard,.pal{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.qmeta{color:var(--muted);font-size:.9rem;margin-bottom:8px}
+.qtext{font-size:1.1rem;white-space:pre-wrap;word-break:break-word;margin-bottom:12px}
+.qimg{max-width:100%;max-height:320px;margin-bottom:12px;border-radius:8px}
+.opt{display:flex;gap:10px;width:100%;text-align:left;padding:12px;margin-top:8px;border:2px solid var(--line);border-radius:10px;background:#fff;font-size:1rem;cursor:pointer;color:var(--text)}
+.opt b{min-width:26px}.opt.sel{border-color:var(--royal);background:#e8efff}
+.opt:focus-visible,.pb:focus-visible,.btn:focus-visible{outline:3px solid var(--cyan)}
+.xnav{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.btn.flag{background:#d97706}.btn.flag.on{background:#92400e}
+.btn.gray{background:#64748b}
+.stabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.stabs button{padding:7px 12px;border-radius:99px;border:1.5px solid var(--line);background:#fff;font-weight:600;cursor:pointer;color:var(--text)}
+.stabs button.on{background:var(--royal);color:#fff;border-color:var(--royal)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px}
+.pb{padding:9px 0;border-radius:8px;border:2px solid #cbd5e1;background:#e2e8f0;font-weight:700;cursor:pointer;color:var(--text);position:relative}
+.pb.ans{background:#10b981;border-color:#059669;color:#fff}
+.pb.flg{background:#f59e0b;border-color:#b45309;color:#fff}
+.pb.cur{outline:3px solid var(--royal);outline-offset:1px}
+.pb.flg::after{content:"⚑";position:absolute;top:-6px;right:-2px;font-size:.7rem;color:#92400e}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem;margin-top:10px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.toast{background:#fef3c7;color:#92400e;padding:8px 14px;text-align:center;font-weight:600;display:none}
+.overlay{position:fixed;inset:0;background:rgba(10,26,63,.85);color:#fff;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:20;font-size:1.1rem}
+.rules li{margin:6px 0 6px 18px}
+@media(max-width:859px){.pal{order:2}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+
+<!-- Instructions -->
+<div id="intro" class="hidden">
+  <div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a class="btn ghost sm" href="my-exams.html">&larr; Back</a></div>
+  <main class="wrap">
+    <div class="panel">
+      <h2 id="iTitle" style="font-size:1.4rem"></h2>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><b id="iDur"></b><span>Minutes</span></div>
+        <div class="stat"><b id="iQs"></b><span>Questions</span></div>
+      </div>
+      <div id="iSubs" style="margin-bottom:8px"></div>
+      <div id="iCustom" class="note hidden" style="margin-bottom:12px;white-space:pre-wrap"></div>
+      <h2>Instructions</h2>
+      <ul class="rules">
+        <li>The timer starts the moment you press <b>Start examination</b> and runs on our server. Refreshing the page or closing the browser does <b>not</b> stop or reset it.</li>
+        <li>Choose an answer by tapping an option. Every answer is saved automatically. You may change it at any time before you submit.</li>
+        <li>Use <b>Previous</b> and <b>Next</b>, or tap a number in the question palette to jump to any question.</li>
+        <li><b>Flag for review</b> marks a question you want to return to. Green numbers are answered, orange are flagged, grey are unanswered.</li>
+        <li>If your internet drops, keep going. Your answers are kept on your device and sent when the connection returns. Reopen this page to continue.</li>
+        <li>When time runs out, the examination is submitted automatically. You can also press <b>Submit</b> when you are done.</li>
+      </ul>
+      <h2 style="margin-top:14px">Monitoring notice</h2>
+      <p style="font-size:.92rem">To protect the fairness of the examination, the system records when you start and submit, and may note events such as switching browser tabs or losing connection. These notes are shown only to your examiner for review. They do not cause automatic penalties.</p>
+      <div class="chk" style="display:flex;gap:8px;align-items:flex-start;margin-top:14px"><input id="iAgree" type="checkbox" style="width:auto;margin-top:5px"><label for="iAgree" style="margin:0;font-weight:500">I have read and understood the instructions and the monitoring notice.</label></div>
+      <button id="iStart" class="btn ok" style="margin-top:14px" disabled type="button">Start examination</button>
+      <div id="iMsg" class="msg"></div>
+    </div>
+  </main>
+</div>
+
+<!-- Exam -->
+<div id="exam" class="hidden">
+  <div class="xhead">
+    <div><span class="t" id="xTitle"></span><small id="xCand"></small></div>
+    <div style="display:flex;align-items:center;gap:12px"><span id="netLbl" style="font-size:.85rem"><span class="net" id="net"></span><span id="netTxt">Online</span></span>
+      <span class="timer" id="timer" role="timer" aria-live="off">--:--:--</span></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="xwrap">
+    <div class="qcard">
+      <div class="stabs" id="stabs"></div>
+      <div class="qmeta"><span id="qNum"></span> · <span id="qSubj"></span></div>
+      <div class="qtext" id="qText"></div>
+      <div id="qImgBox"></div>
+      <div id="qOpts"></div>
+      <div class="xnav">
+        <button class="btn gray" id="prev" type="button">&larr; Previous</button>
+        <button class="btn" id="next" type="button">Next &rarr;</button>
+        <button class="btn flag" id="flag" type="button">Flag for review</button>
+        <button class="btn gray" id="clr" type="button">Clear answer</button>
+      </div>
+    </div>
+    <aside class="pal">
+      <b>Question palette</b>
+      <div class="grid" id="grid" style="margin-top:10px"></div>
+      <div class="legend"><span><i style="background:#10b981"></i>Answered</span><span><i style="background:#f59e0b"></i>Flagged</span><span><i style="background:#e2e8f0;border:1px solid #94a3b8"></i>Unanswered</span></div>
+      <p id="count" style="margin-top:10px;font-size:.9rem"></p>
+      <button class="btn ok" id="submit" style="width:100%;margin-top:12px" type="button">Submit examination</button>
+    </aside>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"><div id="ovTxt">Submitting your examination…</div></div>
+<div id="fatal" class="wrap hidden"><div class="panel"><h2>Something went wrong</h2><p id="fatalTxt" style="margin:10px 0"></p><a class="btn" href="my-exams.html">Back to my examinations</a></div></div>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const LETTER_KEYS = ["a", "b", "c", "d", "e"];
+const S = { sid: null, qs: [], subjects: [], idx: 0, ans: {}, pending: {}, offset: 0, deadline: 0, submitting: false, warned5: false, warned1: false, timer: null };
+let examId, cand = "";
+const LS = () => "ecbt_pending_" + S.sid;
+
+function show(id) { ["intro", "exam", "fatal"].forEach((x) => $(x).classList.toggle("hidden", x !== id)); }
+function fatal(t) { $("fatalTxt").textContent = t; show("fatal"); }
+
+/* ---------------- startup ---------------- */
+(async function () {
+  examId = new URLSearchParams(location.search).get("exam");
+  if (!examId) return location.replace("my-exams.html");
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("full_name,email").eq("id", session.user.id).single();
+  cand = p?.full_name || p?.email || "";
+  const { data: list, error } = await sb.rpc("list_my_exams");
+  if (error) return fatal(error.message);
+  const ex = list.find((x) => x.id === examId);
+  if (!ex) return fatal("This examination is not available to you.");
+  if (ex.session_status && ex.session_status !== "in_progress") return location.replace("result.html?session=" + ex.session_id);
+  if (ex.session_status === "in_progress") return loadPaper(ex.session_id);
+
+  const [{ data: e2 }, { data: subs }] = await Promise.all([
+    sb.from("examinations").select("instructions").eq("id", examId).maybeSingle(),
+    sb.from("examination_subjects").select("question_count,sort_order,subjects(name)").eq("examination_id", examId).order("sort_order")]);
+  $("iTitle").textContent = ex.title; $("iDur").textContent = ex.duration_min; $("iQs").textContent = ex.total_questions;
+  $("iSubs").innerHTML = (subs || []).map((s) => `<span class="pill pending" style="margin-right:6px">${esc(s.subjects?.name)}: ${esc(s.question_count)}</span>`).join("");
+  if (e2?.instructions) { $("iCustom").textContent = e2.instructions; $("iCustom").classList.remove("hidden"); }
+  show("intro");
+})();
+
+$("iAgree").onchange = () => ($("iStart").disabled = !$("iAgree").checked);
+$("iStart").onclick = async () => {
+  $("iStart").disabled = true;
+  const { data, error } = await sb.rpc("start_exam", { p_exam: examId });
+  if (error) { $("iMsg").textContent = error.message; $("iMsg").className = "msg err"; $("iStart").disabled = false; return; }
+  loadPaper(data.session_id);
+};
+
+/* ---------------- load paper ---------------- */
+async function loadPaper(sid) {
+  const { data, error } = await sb.rpc("get_exam_paper", { p_session: sid });
+  if (error) return fatal(error.message);
+  if (data.status !== "in_progress") return location.replace("result.html?session=" + sid);
+  S.sid = sid; S.qs = data.questions; S.subjects = data.subjects;
+  S.deadline = new Date(data.deadline_at).getTime(); S.offset = new Date(data.server_now).getTime() - Date.now();
+  S.ans = {}; Object.entries(data.answers).forEach(([q, v]) => (S.ans[q] = { o: v.o, f: !!v.f }));
+  try { // answers not yet sent before a refresh or disconnect
+    const raw = JSON.parse(localStorage.getItem(LS()) || "{}");
+    Object.entries(raw).forEach(([q, v]) => { if (S.qs.some((x) => x.id === q)) { S.ans[q] = v; S.pending[q] = v; } });
+  } catch (e) {}
+  if (!S.qs.length) return fatal("This examination has no questions.");
+  $("xTitle").textContent = data.exam.title; $("xCand").textContent = cand;
+  document.title = data.exam.title + " – Excellentia CBT";
+  show("exam"); render(); tick(); S.timer = setInterval(tick, 1000); flush();
+  log("exam_loaded");
+}
+
+/* ---------------- rendering ---------------- */
+const subjName = (id) => S.subjects.find((s) => s.id === id)?.name || "";
+function render() {
+  const q = S.qs[S.idx], a = S.ans[q.id] || {};
+  $("qNum").textContent = `Question ${S.idx + 1} of ${S.qs.length}`;
+  $("qSubj").textContent = subjName(q.subject_id);
+  $("qText").textContent = q.text;
+  $("qImgBox").innerHTML = "";
+  if (q.image_url && /^https:\/\//.test(q.image_url)) { const im = document.createElement("img"); im.className = "qimg"; im.alt = "Question diagram"; im.src = q.image_url; $("qImgBox").appendChild(im); }
+  $("qOpts").innerHTML = "";
+  q.options.forEach((o) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "opt" + (a.o === o.id ? " sel" : "");
+    b.setAttribute("aria-pressed", a.o === o.id ? "true" : "false");
+    const l = document.createElement("b"); l.textContent = o.label + "."; const t = document.createElement("span"); t.textContent = o.text;
+    b.append(l, t); b.onclick = () => setAns(q.id, { o: o.id }); $("qOpts").appendChild(b);
+  });
+  $("flag").textContent = a.f ? "Remove flag" : "Flag for review"; $("flag").classList.toggle("on", !!a.f);
+  $("prev").disabled = S.idx === 0; $("next").disabled = S.idx === S.qs.length - 1;
+  $("stabs").innerHTML = S.subjects.length > 1 ? S.subjects.map((s) => `<button type="button" data-s="${esc(s.id)}" class="${s.id === q.subject_id ? "on" : ""}">${esc(s.name)}</button>`).join("") : "";
+  palette();
+}
+function palette() {
+  $("grid").innerHTML = S.qs.map((q, i) => {
+    const a = S.ans[q.id] || {}; const cls = ["pb", a.f ? "flg" : a.o ? "ans" : "", i === S.idx ? "cur" : ""].join(" ");
+    return `<button type="button" class="${cls}" data-i="${i}" aria-label="Question ${i + 1}, ${a.o ? "answered" : "unanswered"}${a.f ? ", flagged" : ""}">${i + 1}</button>`;
+  }).join("");
+  const answered = S.qs.filter((q) => S.ans[q.id]?.o).length, flagged = S.qs.filter((q) => S.ans[q.id]?.f).length;
+  $("count").textContent = `Answered ${answered} of ${S.qs.length}` + (flagged ? ` · Flagged ${flagged}` : "");
+}
+$("grid").onclick = (e) => { const b = e.target.closest("[data-i]"); if (b) go(+b.dataset.i); };
+$("stabs").onclick = (e) => { const b = e.target.closest("[data-s]"); if (!b) return; const i = S.qs.findIndex((q) => q.subject_id === b.dataset.s); if (i >= 0) go(i); };
+function go(i) { if (i < 0 || i >= S.qs.length) return; S.idx = i; render(); window.scrollTo(0, 0); }
+$("prev").onclick = () => go(S.idx - 1);
+$("next").onclick = () => go(S.idx + 1);
+$("flag").onclick = () => { const q = S.qs[S.idx]; setAns(q.id, { f: !(S.ans[q.id]?.f) }); };
+$("clr").onclick = () => setAns(S.qs[S.idx].id, { o: null });
+document.addEventListener("keydown", (e) => {
+  if (S.submitting || $("exam").classList.contains("hidden") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "ArrowRight") go(S.idx + 1); else if (e.key === "ArrowLeft") go(S.idx - 1);
+  else { const i = LETTER_KEYS.indexOf(e.key.toLowerCase()); const o = S.qs[S.idx]?.options[i]; if (o && e.key.length === 1) setAns(S.qs[S.idx].id, { o: o.id }); }
+});
+
+/* ---------------- saving ---------------- */
+function persist() { try { localStorage.setItem(LS(), JSON.stringify(S.pending)); } catch (e) {} }
+function setAns(qid, patch) {
+  if (S.submitting) return;
+  const nv = { o: null, f: false, ...(S.ans[qid] || {}), ...patch };
+  S.ans[qid] = nv; S.pending[qid] = nv; persist(); render(); flush();
+}
+function setNet(on) { $("net").className = "net" + (on ? "" : " off"); $("netTxt").textContent = on ? "Online" : "Offline: saving on this device"; }
+let flushing = false;
+async function flush() {
+  if (flushing) return; flushing = true;
+  try {
+    for (const q of Object.keys(S.pending)) {
+      const v = S.pending[q];
+      const { error } = await sb.rpc("save_answer", { p_session: S.sid, p_question: q, p_option: v.o || null, p_flagged: !!v.f });
+      if (error) {
+        if (/Time is up|already submitted|Invalid (question|option)|Session not found/i.test(error.message)) { delete S.pending[q]; persist(); continue; }
+        setNet(false); return;
+      }
+      if (S.pending[q] === v) delete S.pending[q];
+      persist();
+    }
+    setNet(true);
+  } finally { flushing = false; }
+}
+setInterval(() => { if (S.sid && Object.keys(S.pending).length) flush(); }, 4000);
+window.addEventListener("online", () => { setNet(true); flush(); log("reconnected"); });
+window.addEventListener("offline", () => setNet(false));
+window.addEventListener("beforeunload", (e) => { if (S.sid && !S.submitting && Object.keys(S.pending).length) { e.preventDefault(); e.returnValue = ""; } });
+function log(ev, d) { if (S.sid) sb.rpc("log_exam_event", { p_session: S.sid, p_event: ev, p_detail: d || null }).then(() => {}, () => {}); }
+document.addEventListener("visibilitychange", () => { if (S.sid && !S.submitting) log(document.hidden ? "tab_hidden" : "tab_visible"); });
+
+/* ---------------- timer & submit ---------------- */
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; setTimeout(() => (el.style.display = "none"), 8000); }
+function tick() {
+  const rem = Math.max(0, Math.floor((S.deadline - (Date.now() + S.offset)) / 1000));
+  const h = String(Math.floor(rem / 3600)).padStart(2, "0"), m = String(Math.floor((rem % 3600) / 60)).padStart(2, "0"), s = String(rem % 60).padStart(2, "0");
+  $("timer").textContent = `${h}:${m}:${s}`; $("timer").classList.toggle("low", rem <= 300);
+  if (rem <= 300 && rem > 60 && !S.warned5) { S.warned5 = true; toast("5 minutes remaining."); }
+  if (rem <= 60 && rem > 0 && !S.warned1) { S.warned1 = true; toast("1 minute remaining."); }
+  if (rem <= 0 && !S.submitting) doSubmit(true);
+}
+$("submit").onclick = () => {
+  const un = S.qs.filter((q) => !S.ans[q.id]?.o).length, fl = S.qs.filter((q) => S.ans[q.id]?.f).length;
+  const msg = `Submit your examination now?\n\nUnanswered: ${un}\nFlagged: ${fl}\n\nYou cannot change your answers after submitting.`;
+  if (confirm(msg)) doSubmit(false);
+};
+async function doSubmit(auto) {
+  S.submitting = true; clearInterval(S.timer);
+  $("ovTxt").textContent = auto ? "Time is up. Submitting your examination…" : "Submitting your examination…"; $("overlay").style.display = "flex";
+  for (let i = 0; i < 3 && Object.keys(S.pending).length; i++) { await flush(); if (Object.keys(S.pending).length) await new Promise((r) => setTimeout(r, 1000)); }
+  for (;;) {
+    const { error } = await sb.rpc("submit_exam", { p_session: S.sid });
+    if (!error) break;
+    if (!auto) { S.submitting = false; $("overlay").style.display = "none"; S.timer = setInterval(tick, 1000); alert("Could not submit: " + error.message + "\nCheck your connection and try again. Your answers are safe."); return; }
+    $("ovTxt").textContent = "Waiting for connection to submit… please keep this page open.";
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  try { localStorage.removeItem(LS()); } catch (e) {}
+  location.replace("result.html?session=" + S.sid);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Result – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.big{text-align:center;padding:10px 0}.big .pct{font-size:3rem;font-weight:800;color:var(--royal);line-height:1}
+.big .grade{display:inline-block;margin-top:8px;background:var(--navy);color:#fff;border-radius:10px;padding:4px 16px;font-size:1.3rem;font-weight:800}
+.rq{border-top:1px solid var(--line);padding:14px 0}
+.ro{padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;margin-top:6px}
+.ro.good{border-color:#059669;background:#ecfdf5}.ro.bad{border-color:#dc2626;background:#fef2f2}
+.expl{background:#f1f5f9;border-radius:8px;padding:10px;margin-top:8px;font-size:.92rem;white-space:pre-wrap}
+@media print{.topbar,.noprint{display:none!important}body{background:#fff}.panel{border:0;box-shadow:none}}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a class="btn ghost sm" href="my-exams.html">&larr; My examinations</a></div>
+<main class="wrap" id="app"><p>Loading…</p></main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const sid = new URLSearchParams(location.search).get("session");
+const fmt = (d) => (d ? new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "–");
+let who = "";
+
+(async function () {
+  if (!sid) return location.replace("my-exams.html");
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("full_name,email").eq("id", session.user.id).single(); who = p?.full_name || p?.email || "";
+  const { data: r, error } = await sb.rpc("get_result", { p_session: sid });
+  if (error) {
+    if (/not yet submitted/i.test(error.message)) return location.replace("my-exams.html");
+    return ($("app").innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  }
+  if (!r.released) {
+    $("app").innerHTML = `<div class="panel"><h2>${esc(r.title)}</h2><div class="note" style="margin-top:10px">Your examination was submitted on ${esc(fmt(r.submitted_at))}. Your result has not been released yet. Please check again later.</div></div>`;
+    return;
+  }
+  const mins = Math.floor((r.time_used_sec || 0) / 60), secs = (r.time_used_sec || 0) % 60;
+  $("app").innerHTML = `
+    <div class="panel"><h2>${esc(r.title)}</h2>
+      <div style="color:var(--muted);font-size:.9rem">${esc(who)} · ${esc(fmt(r.submitted_at))}</div>
+      <div class="big"><div class="pct">${esc(r.percentage)}%</div><div class="grade">Grade ${esc(r.grade)}</div>
+      <div style="margin-top:8px">Score: <b>${esc(r.total_marks)}</b> / ${esc(r.possible_marks)}</div></div>
+      <div class="stats" style="margin-top:8px">
+        <div class="stat"><b>${esc(r.correct)}</b><span>Correct</span></div>
+        <div class="stat"><b>${esc(r.incorrect)}</b><span>Incorrect</span></div>
+        <div class="stat"><b>${esc(r.unanswered)}</b><span>Unanswered</span></div>
+        <div class="stat"><b>${esc(r.attempted)}/${esc(r.total_questions)}</b><span>Attempted</span></div>
+        <div class="stat"><b>${mins}m ${secs}s</b><span>Time used</span></div>
+      </div></div>
+    <div class="panel"><h2>Subject performance</h2><div class="scroll"><table><thead><tr><th>Subject</th><th>Correct</th><th>Questions</th><th>Score</th></tr></thead>
+      <tbody>${r.subjects.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.correct)}</td><td>${esc(s.total)}</td><td>${esc(s.score)}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="noprint" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+      <button class="btn" onclick="window.print()" type="button">Print / Save as PDF</button>
+      ${r.show_review ? '<button id="revBtn" class="btn ok" type="button">Review answers</button>' : ""}</div>
+    <div id="review"></div>`;
+  if (r.show_review) $("revBtn").onclick = loadReview;
+})();
+
+async function loadReview() {
+  $("revBtn").disabled = true;
+  const { data, error } = await sb.rpc("get_review", { p_session: sid });
+  if (error) { $("review").innerHTML = `<div class="panel">${esc(error.message)}</div>`; return; }
+  $("review").innerHTML = '<div class="panel"><h2>Answer review</h2>' + data.map((q, i) => `
+    <div class="rq"><div style="color:var(--muted);font-size:.85rem">Question ${i + 1} · ${esc(q.subject)}</div>
+      <div style="white-space:pre-wrap;margin:6px 0">${esc(q.text)}</div>
+      ${q.image_url && /^https:\/\//.test(q.image_url) ? `<img src="${esc(q.image_url)}" alt="Question diagram" style="max-width:100%;max-height:260px">` : ""}
+      ${q.options.map((o) => {
+        const c = o.id === q.correct, s = o.id === q.selected;
+        return `<div class="ro ${c ? "good" : s ? "bad" : ""}"><b>${esc(o.label)}.</b> ${esc(o.text)}${c ? " ✓ Correct answer" : ""}${s && !c ? " ✗ Your answer" : ""}${s && c ? " (your answer)" : ""}</div>`;
+      }).join("")}
+      ${q.selected ? "" : '<div style="margin-top:6px;color:var(--warn)">You did not answer this question.</div>'}
+      ${q.explanation ? `<div class="expl"><b>Explanation:</b> ${esc(q.explanation)}</div>` : ""}</div>`).join("") + "</div>";
+}
+</script>
+</body>
+</html>
