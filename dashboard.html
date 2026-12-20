@@ -38,7 +38,11 @@ $("logout").onclick = async () => { await sb.auth.signOut(); location.replace("a
     const a = document.createElement("a");
     a.href = "questions.html"; a.className = "btn cyan sm"; a.textContent = "Question bank";
     $("logout").before(a);
+    const b = document.createElement("a");
+    b.href = "exams.html"; b.className = "btn cyan sm"; b.textContent = "Exams";
+    $("logout").before(b);
   }
+  if (p.role === "student") return location.replace("my-exams.html");
   if (p.role === "super_admin") return superAdmin();
   return otherRoles();
 })();
