@@ -19,7 +19,9 @@
 <body>
 <div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a class="btn ghost sm" href="my-exams.html">&larr; My examinations</a></div>
 <main class="wrap" id="app"><p>Loading…</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="js/config.js"></script>
+<script src="js/pdf.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const sid = new URLSearchParams(location.search).get("session");
@@ -56,10 +58,21 @@ let who = "";
     <div class="panel"><h2>Subject performance</h2><div class="scroll"><table><thead><tr><th>Subject</th><th>Correct</th><th>Questions</th><th>Score</th></tr></thead>
       <tbody>${r.subjects.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.correct)}</td><td>${esc(s.total)}</td><td>${esc(s.score)}</td></tr>`).join("")}</tbody></table></div></div>
     <div class="noprint" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
-      <button class="btn" onclick="window.print()" type="button">Print / Save as PDF</button>
+      <button id="pdfBtn" class="btn" type="button">Download PDF</button>
+      <button class="btn" style="background:#64748b" onclick="window.print()" type="button">Print</button>
       ${r.show_review ? '<button id="revBtn" class="btn ok" type="button">Review answers</button>' : ""}</div>
     <div id="review"></div>`;
   if (r.show_review) $("revBtn").onclick = loadReview;
+  $("pdfBtn").onclick = async () => {
+    $("pdfBtn").disabled = true;
+    try {
+      const { data: m, error: me } = await sb.rpc("get_result_meta", { p_session: sid }); if (me) throw me;
+      PDF.resultSlip({ candidate: m.candidate || who, institution: m.institution, exam: r.title, category: m.category, date: r.submitted_at, timeUsed: r.time_used_sec,
+        percentage: r.percentage, grade: r.grade, totalMarks: r.total_marks, possible: r.possible_marks, total: r.total_questions, attempted: r.attempted,
+        correct: r.correct, incorrect: r.incorrect, unanswered: r.unanswered, subjects: r.subjects, code: m.verify_code });
+    } catch (err) { alert(err.message || String(err)); }
+    $("pdfBtn").disabled = false;
+  };
 })();
 
 async function loadReview() {
