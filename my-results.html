@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Results – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.card h3{color:var(--navy2);margin-bottom:2px;font-size:1.02rem}.meta{color:var(--muted);font-size:.88rem}
+.sc{text-align:center}.sc b{font-size:1.6rem;color:var(--royal);display:block;line-height:1.1}.sc span{display:inline-block;background:var(--navy);color:#fff;border-radius:6px;padding:1px 10px;font-weight:700;font-size:.85rem}
+.bar{height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden;margin:8px 0 10px}.bar i{display:block;height:100%;background:var(--royal)}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a class="btn ghost sm" href="my-exams.html">&larr; My examinations</a></div>
+<main class="wrap">
+  <h2 style="margin-bottom:12px;color:var(--navy2)">My results</h2>
+  <div class="stats" id="stats"></div>
+  <div id="list"><p>Loading…</p></div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (d) => (d ? new Date(d).toLocaleDateString([], { dateStyle: "medium" }) : "");
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data, error } = await sb.rpc("list_my_results");
+  if (error) return ($("list").innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  if (!data.length) return ($("list").innerHTML = '<div class="panel">You have not completed any examinations yet.</div>');
+  const rel = data.filter((r) => r.released);
+  if (rel.length) {
+    const avg = rel.reduce((a, r) => a + Number(r.percentage), 0) / rel.length, best = Math.max(...rel.map((r) => Number(r.percentage)));
+    $("stats").innerHTML = [["Exams taken", data.length], ["Average", avg.toFixed(1) + "%"], ["Best score", best + "%"]].map(([l, n]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
+  }
+  $("list").innerHTML = data.map((r) => `<div class="card"><div><h3>${esc(r.title)}</h3><div class="meta">${esc(fmt(r.submitted_at))}</div>
+    ${r.released ? `<div class="bar"><i style="width:${Math.min(100, Number(r.percentage))}%"></i></div>` : '<div class="meta" style="margin:8px 0">Result not released yet</div>'}
+    <a class="btn sm" href="result.html?session=${esc(r.session_id)}">${r.released ? "Open result" : "Check status"}</a></div>
+    ${r.released ? `<div class="sc"><b>${esc(r.percentage)}%</b><span>${esc(r.grade)}</span></div>` : ""}</div>`).join("");
+})();
+</script>
+</body>
+</html>

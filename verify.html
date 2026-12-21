@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verify a result – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body class="grad">
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="logo" style="color:var(--navy)">EXCELLENTIA <span style="color:var(--royal)">CBT</span></div>
+    <h2 style="margin-top:10px;color:var(--navy2)">Verify a result slip</h2>
+    <p style="font-size:.92rem;color:var(--muted);margin-top:4px">Enter the verification code printed at the bottom of the slip.</p>
+    <label for="code">Verification code</label>
+    <input id="code" maxlength="20" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px">
+    <button id="go" class="btn" style="width:100%;margin-top:14px" type="button">Verify</button>
+    <div id="out" style="margin-top:14px"></div>
+    <p style="margin-top:14px;font-size:.85rem"><a href="index.html">&larr; Home</a></p>
+  </div>
+</div>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const c0 = new URLSearchParams(location.search).get("code"); if (c0) { $("code").value = c0; setTimeout(go, 0); }
+$("go").onclick = go; $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+async function go() {
+  const code = $("code").value.trim(); if (!code) return;
+  $("go").disabled = true; $("out").innerHTML = "";
+  const { data, error } = await sb.rpc("verify_result", { p_code: code });
+  $("go").disabled = false;
+  if (error) { $("out").innerHTML = `<div class="msg err">${esc(error.message)}</div>`; return; }
+  if (!data) { $("out").innerHTML = '<div class="msg err">No published result matches this code. The slip may be altered or the code mistyped.</div>'; return; }
+  $("out").innerHTML = `<div class="msg good" style="display:block"><b>Genuine result</b><br>
+    Candidate: ${esc(data.candidate)}<br>Examination: ${esc(data.exam)}<br>${data.institution ? "Institution: " + esc(data.institution) + "<br>" : ""}
+    Score: ${esc(data.percentage)}% (Grade ${esc(data.grade)})<br>Date: ${esc(new Date(data.date).toLocaleDateString([], { dateStyle: "medium" }))}</div>`;
+}
+</script>
+</body>
+</html>

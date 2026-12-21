@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.bars .b{display:grid;grid-template-columns:28px 1fr 40px;gap:8px;align-items:center;margin:6px 0;font-size:.9rem}
+.bars .t{background:#e2e8f0;border-radius:6px;height:16px;overflow:hidden}.bars .t i{display:block;height:100%;background:var(--royal)}
+.ctl{display:grid;grid-template-columns:1fr;gap:10px}@media(min-width:640px){.ctl{grid-template-columns:2fr 1fr 1fr}}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px}
+th[data-sort]{cursor:pointer}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span> · Results</div>
+  <a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a>
+</div>
+<main class="wrap">
+  <div class="panel">
+    <div class="row2">
+      <div><label for="inst">Institution</label><select id="inst"></select></div>
+      <div><label for="exam">Examination</label><select id="exam"></select></div>
+      <div><label for="pass">Pass mark (%)</label><input id="pass" type="number" min="0" max="100" value="50"></div>
+    </div>
+    <div id="gMsg" class="msg"></div>
+  </div>
+
+  <div id="out" class="hidden">
+    <div class="stats" id="stats"></div>
+    <div class="row2">
+      <div class="panel"><h2>Grade distribution</h2><div class="bars" id="grades"></div></div>
+      <div class="panel"><h2>Subject performance</h2><div class="scroll"><table style="min-width:0"><thead><tr><th>Subject</th><th>Correct</th><th>Avg score</th></tr></thead><tbody id="subj"></tbody></table></div></div>
+    </div>
+    <div class="panel">
+      <h2>Candidates</h2>
+      <div class="ctl">
+        <div><label for="q">Search name or email</label><input id="q"></div>
+        <div><label for="gf">Grade</label><select id="gf"><option value="">All</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option></select></div>
+        <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap"><button id="csv" class="btn sm" type="button">CSV</button><button id="cpdf" class="btn sm ok" type="button">Result sheet PDF</button></div>
+      </div>
+      <div class="scroll" style="margin-top:12px"><table>
+        <thead><tr><th data-sort="name">Candidate</th><th data-sort="marks">Marks</th><th data-sort="pct">%</th><th data-sort="grade">Grade</th><th>Time</th><th>Released</th><th>Slip</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+      <div class="pager"><button id="prev" class="btn sm" type="button">Prev</button><span id="pg"></span><button id="next" class="btn sm" type="button">Next</button></div>
+      <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button id="rel" class="btn sm ok" type="button">Release all results now</button><button id="maint" class="btn sm" style="background:#64748b" type="button">Auto-submit expired sessions</button></div>
+    </div>
+  </div>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/pdf.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+const PAGE = 20;
+let instId = null, instName = "", exams = [], cur = null, rows = [], sum = null, view = [], page = 0, sortBy = "pct", sortDir = -1;
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["super_admin", "school_admin", "teacher"].includes(p.role)) return location.replace("dashboard.html");
+  let opts = [];
+  if (p.role === "super_admin") {
+    opts.push({ id: "", name: "Platform-wide examinations" });
+    const { data } = await sb.from("institutions").select("id,name").order("name"); (data || []).forEach((i) => opts.push(i));
+  } else {
+    const { data } = await sb.from("institution_members").select("institution_id, institutions(name)").eq("user_id", p.id).in("role", ["school_admin", "teacher"]).eq("status", "active");
+    (data || []).forEach((m) => opts.push({ id: m.institution_id, name: m.institutions?.name || "Institution" }));
+  }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">You are not linked to an institution yet.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = loadExams; loadExams();
+})();
+
+async function loadExams() {
+  instId = $("inst").value || null; instName = instId ? $("inst").selectedOptions[0].textContent : "";
+  let q = sb.from("examinations").select("id,title,status,marks_per_question,exam_categories(name)").order("created_at", { ascending: false });
+  q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  const { data, error } = await q; if (error) return flash(error.message);
+  exams = data || []; $("out").classList.add("hidden");
+  $("exam").innerHTML = exams.length ? '<option value="">Choose an examination</option>' + exams.map((e) => `<option value="${esc(e.id)}">${esc(e.title)} (${esc(e.status)})</option>`).join("") : '<option value="">No examinations</option>';
+  const pre = new URLSearchParams(location.search).get("exam");
+  if (pre && exams.some((e) => e.id === pre)) { $("exam").value = pre; loadResults(); }
+}
+$("exam").onchange = loadResults; $("pass").onchange = loadResults;
+
+async function loadResults() {
+  const id = $("exam").value; if (!id) return $("out").classList.add("hidden");
+  cur = exams.find((e) => e.id === id); $("gMsg").className = "msg";
+  const pass = Math.min(100, Math.max(0, Number($("pass").value) || 50));
+  const [a, b] = await Promise.all([
+    sb.rpc("exam_result_summary", { p_exam: id, p_pass: pass }),
+    sb.from("examination_results").select("id,session_id,total_questions,attempted,correct,incorrect,unanswered,total_marks,percentage,grade,time_used_sec,is_published,verify_code,profiles(full_name,email),examination_sessions(submitted_at)")
+      .eq("examination_id", id).order("percentage", { ascending: false }).range(0, 999)]);
+  if (a.error) return flash(a.error.message); if (b.error) return flash(b.error.message);
+  sum = a.data; rows = b.data.map((r) => ({ ...r, name: r.profiles?.full_name || r.profiles?.email || "", email: r.profiles?.email || "", marks: Number(r.total_marks), pct: Number(r.percentage) }));
+  $("out").classList.remove("hidden");
+  $("stats").innerHTML = [["Candidates", sum.total], ["Average", sum.avg + "%"], ["Highest", sum.max + "%"], ["Lowest", sum.min + "%"], [`Pass rate (${sum.pass_mark}%+)`, sum.pass_rate + "%"]]
+    .map(([l, n]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
+  const tot = sum.total || 1;
+  $("grades").innerHTML = ["A", "B", "C", "D", "E", "F"].map((g) => { const c = sum.grades[g] || 0; return `<div class="b"><b>${g}</b><div class="t"><i style="width:${(c / tot) * 100}%"></i></div><span>${c}</span></div>`; }).join("");
+  $("subj").innerHTML = sum.subjects.length ? sum.subjects.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.correct_pct)}%</td><td>${esc(s.avg_score)}</td></tr>`).join("") : '<tr><td colspan="3">No data yet.</td></tr>';
+  page = 0; apply();
+}
+
+function apply() {
+  const t = $("q").value.trim().toLowerCase(), g = $("gf").value;
+  view = rows.filter((r) => (!t || r.name.toLowerCase().includes(t) || r.email.toLowerCase().includes(t)) && (!g || r.grade === g));
+  view.sort((x, y) => (x[sortBy] > y[sortBy] ? 1 : x[sortBy] < y[sortBy] ? -1 : 0) * sortDir);
+  const pages = Math.max(1, Math.ceil(view.length / PAGE)); if (page >= pages) page = pages - 1;
+  $("rows").innerHTML = view.slice(page * PAGE, page * PAGE + PAGE).map((r) => `<tr><td>${esc(r.name)}<br><small style="color:var(--muted)">${esc(r.email)}</small></td>
+    <td>${esc(r.marks)}</td><td>${esc(r.pct)}</td><td>${esc(r.grade)}</td><td>${Math.round((r.time_used_sec || 0) / 60)} min</td>
+    <td>${r.is_published ? "Yes" : "No"}</td><td><button class="btn sm" data-slip="${esc(r.id)}" type="button">PDF</button></td></tr>`).join("") || '<tr><td colspan="7">No results.</td></tr>';
+  $("pg").textContent = `Page ${page + 1} of ${pages} (${view.length})`; $("prev").disabled = page === 0; $("next").disabled = page + 1 >= pages;
+}
+$("q").oninput = () => { page = 0; apply(); }; $("gf").onchange = () => { page = 0; apply(); };
+$("prev").onclick = () => { page--; apply(); }; $("next").onclick = () => { page++; apply(); };
+document.querySelectorAll("th[data-sort]").forEach((th) => (th.onclick = () => { const k = th.dataset.sort; sortDir = sortBy === k ? -sortDir : (k === "name" ? 1 : -1); sortBy = k; apply(); }));
+
+$("rows").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-slip]"); if (!b) return; b.disabled = true;
+  try {
+    const r = rows.find((x) => x.id === b.dataset.slip);
+    const { data: det, error } = await sb.from("result_details").select("total,correct,score,subjects(name)").eq("result_id", r.id); if (error) throw error;
+    PDF.resultSlip({ candidate: r.name, institution: instName, exam: cur.title, category: cur.exam_categories?.name || "", date: r.examination_sessions?.submitted_at,
+      timeUsed: r.time_used_sec, percentage: r.pct, grade: r.grade, totalMarks: r.marks, possible: r.total_questions * cur.marks_per_question,
+      total: r.total_questions, attempted: r.attempted, correct: r.correct, incorrect: r.incorrect, unanswered: r.unanswered,
+      subjects: (det || []).map((d) => ({ name: d.subjects?.name, total: d.total, correct: d.correct, score: d.score })), code: r.verify_code });
+  } catch (err) { flash(err.message || String(err)); }
+  b.disabled = false;
+});
+
+$("cpdf").onclick = () => {
+  try { PDF.classReport({ exam: cur.title, institution: instName, summary: sum, rows: [...rows].sort((a, b) => b.pct - a.pct).map((r) => ({ name: r.name, marks: r.marks, pct: r.pct, grade: r.grade, time: r.time_used_sec })) }); }
+  catch (err) { flash(err.message); }
+};
+
+$("csv").onclick = () => {
+  const cell = (v) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };   // blocks spreadsheet formula injection
+  const head = ["Name", "Email", "Total marks", "Percentage", "Grade", "Correct", "Incorrect", "Unanswered", "Time (min)", "Released", "Verification code"];
+  const body = rows.map((r) => [r.name, r.email, r.marks, r.pct, r.grade, r.correct, r.incorrect, r.unanswered, Math.round((r.time_used_sec || 0) / 60), r.is_published ? "Yes" : "No", r.verify_code]);
+  const csv = "\uFEFF" + [head, ...body].map((l) => l.map(cell).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "results-" + cur.title.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 40) + ".csv"; a.click();
+};
+
+$("rel").onclick = async () => {
+  if (!confirm("Release all results for this examination to students now?")) return;
+  const { data, error } = await sb.rpc("release_results", { p_exam: cur.id });
+  error ? flash(error.message) : (flash(`${data} result(s) released.`, true), loadResults());
+};
+$("maint").onclick = async () => {
+  const { data, error } = await sb.rpc("run_exam_maintenance");
+  error ? flash(error.message) : (flash(`${data} expired session(s) auto-submitted.`, true), loadResults());
+};
+</script>
+</body>
+</html>
