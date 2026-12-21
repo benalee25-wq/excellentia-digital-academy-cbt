@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School Admin – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.tabs.sub{max-width:640px;flex-wrap:wrap}
+.code{font-size:2rem;font-weight:800;letter-spacing:4px;color:var(--royal);background:var(--bg);border-radius:10px;padding:10px 16px;display:inline-block}
+.chk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:.95rem}.chk input{width:auto}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px}
+td select{padding:6px;font-size:.88rem;min-width:110px}
+.pill.removed{background:#e2e8f0;color:#334155}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span> · School</div>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+    <a class="btn cyan sm" href="questions.html">Questions</a><a class="btn cyan sm" href="exams.html">Exams</a><a class="btn cyan sm" href="results.html">Results</a>
+    <button id="logout" class="btn ghost sm" type="button">Log out</button>
+  </div>
+</div>
+<main class="wrap">
+  <div class="panel">
+    <label for="inst">School</label><select id="inst"></select>
+    <div class="tabs sub" style="margin-top:14px">
+      <button class="on" data-tab="ov" type="button">Overview</button><button data-tab="pp" type="button">People</button>
+      <button data-tab="cl" type="button">Classes</button><button data-tab="ac" type="button">Exam access</button>
+    </div>
+    <div id="gMsg" class="msg"></div>
+  </div>
+
+  <!-- OVERVIEW -->
+  <section id="tab-ov" class="panel">
+    <div class="stats" id="stats"></div>
+    <h2>School join code</h2>
+    <div class="code" id="code">…</div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button id="copy" class="btn sm" type="button">Copy code</button>
+      <button id="regen" class="btn sm danger" type="button">Make a new code</button>
+    </div>
+    <div class="note" style="margin-top:14px">Tell students to register on the site, open <b>My examinations</b>, tap <b>Join a school</b> and enter this code. If the code leaks, make a new one. People already in the school stay in.</div>
+  </section>
+
+  <!-- PEOPLE -->
+  <section id="tab-pp" class="panel hidden">
+    <h2>Add a registered person</h2>
+    <div class="row2">
+      <div><label for="aEmail">Email *</label><input id="aEmail" type="email"></div>
+      <div><label for="aRole">Role</label><select id="aRole"><option value="student">Student</option><option value="teacher">Teacher</option></select></div>
+      <div><label for="aClass">Class (students)</label><select id="aClass"></select></div>
+      <div><label for="aReg">Registration number</label><input id="aReg"></div>
+    </div>
+    <button id="aAdd" class="btn" style="margin-top:12px" type="button">Add to school</button>
+    <div class="note" style="margin-top:12px">The person must already have an account. If not, ask them to register first, or give them the join code.</div>
+
+    <h2 style="margin-top:22px">Bulk add (CSV or Excel)</h2>
+    <p style="font-size:.9rem;color:var(--muted)">Columns: email, role (student or teacher), class, reg_number. Missing classes are created automatically.</p>
+    <div style="margin:10px 0"><button id="tpl" class="btn sm" type="button">Download template</button></div>
+    <input id="bFile" type="file" accept=".csv,.xlsx,.xls">
+    <div id="bSum" style="margin-top:10px"></div>
+    <button id="bGo" class="btn ok hidden" style="margin-top:10px" type="button">Confirm bulk add</button>
+
+    <h2 style="margin-top:22px">Members</h2>
+    <div class="row2"><div><label for="mq">Search</label><input id="mq" placeholder="Name or email"></div>
+      <div><label for="mr">Show</label><select id="mr"><option value="">Everyone</option><option value="student">Students</option><option value="teacher">Teachers</option><option value="school_admin">Administrators</option></select></div></div>
+    <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Name</th><th>Role</th><th>Class</th><th>Status</th><th>Actions</th></tr></thead><tbody id="mBody"></tbody></table></div>
+    <div class="pager"><button id="prev" class="btn sm" type="button">Prev</button><span id="pg"></span><button id="next" class="btn sm" type="button">Next</button></div>
+  </section>
+
+  <!-- CLASSES -->
+  <section id="tab-cl" class="panel hidden">
+    <h2>Classes</h2>
+    <div class="row2"><div><label for="cName">Class name *</label><input id="cName" placeholder="e.g. SS3 A"></div>
+      <div><label for="cLevel">Level (optional)</label><input id="cLevel" placeholder="e.g. SS3"></div></div>
+    <button id="cAdd" class="btn" style="margin-top:12px" type="button">Add class</button>
+    <div class="scroll" style="margin-top:14px"><table style="min-width:0"><thead><tr><th>Class</th><th>Students</th><th></th></tr></thead><tbody id="cBody"></tbody></table></div>
+  </section>
+
+  <!-- EXAM ACCESS -->
+  <section id="tab-ac" class="panel hidden">
+    <h2>Who can sit an examination</h2>
+    <label for="xExam">Examination</label><select id="xExam"></select>
+    <div id="xBox" style="margin-top:12px"></div>
+    <div class="note" style="margin-top:12px">Tick classes to restrict the exam to them. Tick none to open it to every member of the school.</div>
+  </section>
+</main>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); m.scrollIntoView({ block: "nearest" }); };
+const PAGE = 20;
+let me, instId = null, classes = [], members = [], exams = [], page = 0, bulk = [];
+
+$("logout").onclick = async () => { await sb.auth.signOut(); location.replace("auth.html"); };
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+function showTab(t) {
+  document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  ["ov", "pp", "cl", "ac"].forEach((x) => $("tab-" + x).classList.toggle("hidden", x !== t)); $("gMsg").className = "msg";
+}
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["school_admin", "super_admin"].includes(p.role)) return location.replace("dashboard.html");
+  me = p; let opts = [];
+  if (p.role === "super_admin") { const { data } = await sb.from("institutions").select("id,name").order("name"); opts = data || []; }
+  else { const { data } = await sb.from("institution_members").select("institution_id, institutions(name)").eq("user_id", p.id).eq("role", "school_admin").eq("status", "active");
+    opts = (data || []).map((m) => ({ id: m.institution_id, name: m.institutions?.name || "School" })); }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">No school is linked to your account yet.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = changeInst; changeInst();
+})();
+
+async function changeInst() {
+  instId = $("inst").value; page = 0; bulk = []; $("bSum").textContent = ""; $("bGo").classList.add("hidden");
+  await loadClasses(); loadOverview(); loadMembers(); loadExamAccess();
+}
+
+/* ---------- overview ---------- */
+async function loadOverview() {
+  const head = (t) => sb.from(t).select("*", { count: "exact", head: true });
+  const [s, t, c, e, ins] = await Promise.all([
+    head("institution_members").eq("institution_id", instId).eq("role", "student").eq("status", "active"),
+    head("institution_members").eq("institution_id", instId).eq("role", "teacher").eq("status", "active"),
+    head("classes").eq("institution_id", instId), head("examinations").eq("institution_id", instId),
+    sb.from("institutions").select("join_code").eq("id", instId).single()]);
+  $("stats").innerHTML = [["Students", s.count], ["Teachers", t.count], ["Classes", c.count], ["Exams", e.count]].map(([l, n]) => `<div class="stat"><b>${n ?? 0}</b><span>${l}</span></div>`).join("");
+  $("code").textContent = ins.data?.join_code || "–";
+}
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("code").textContent); flash("Code copied.", true); } catch (e) { flash("Copy failed. Select the code and copy it manually."); } };
+$("regen").onclick = async () => {
+  if (!confirm("Make a new code? The old code will stop working for new students.")) return;
+  const { data, error } = await sb.rpc("regenerate_join_code", { p_inst: instId });
+  error ? flash(error.message) : ($("code").textContent = data, flash("New code created.", true));
+};
+
+/* ---------- classes ---------- */
+async function loadClasses() {
+  const [{ data: cl }, { data: st }] = await Promise.all([
+    sb.from("classes").select("id,name,level").eq("institution_id", instId).order("name"),
+    sb.from("students").select("class_id").eq("institution_id", instId).range(0, 4999)]);
+  classes = cl || []; const cnt = {}; (st || []).forEach((x) => x.class_id && (cnt[x.class_id] = (cnt[x.class_id] || 0) + 1));
+  $("cBody").innerHTML = classes.length ? classes.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.level ? `<br><small>${esc(c.level)}</small>` : ""}</td><td>${cnt[c.id] || 0}</td>
+    <td><button class="btn sm danger" data-delc="${esc(c.id)}" type="button">Delete</button></td></tr>`).join("") : '<tr><td colspan="3">No classes yet.</td></tr>';
+  $("aClass").innerHTML = '<option value="">No class</option>' + classes.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+}
+$("cAdd").onclick = async () => {
+  const name = $("cName").value.trim(); if (!name) return flash("Enter a class name.");
+  const { error } = await sb.from("classes").insert({ institution_id: instId, name, level: $("cLevel").value.trim() || null });
+  if (error) return flash(error.code === "23505" ? "That class already exists." : error.message);
+  $("cName").value = ""; $("cLevel").value = ""; flash("Class added.", true); loadClasses(); loadMembers(); loadExamAccess();
+};
+$("cBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-delc]"); if (!b) return;
+  if (!confirm("Delete this class? Students stay in the school but lose this class.")) return;
+  const { error } = await sb.from("classes").delete().eq("id", b.dataset.delc);
+  error ? flash(error.message) : (flash("Class deleted.", true), loadClasses(), loadMembers(), loadExamAccess());
+});
+
+/* ---------- people ---------- */
+async function loadMembers() {
+  const { data, error } = await sb.from("institution_members")
+    .select("user_id,role,status,profiles(full_name,email,students(class_id,reg_number,institution_id))")
+    .eq("institution_id", instId).order("created_at", { ascending: false }).range(0, 999);
+  if (error) { $("mBody").innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; return; }
+  members = (data || []).map((m) => { const st = Array.isArray(m.profiles?.students) ? m.profiles.students[0] : m.profiles?.students;
+    return { uid: m.user_id, role: m.role, status: m.status, name: m.profiles?.full_name || "", email: m.profiles?.email || "", cls: st && st.institution_id === instId ? st.class_id : null, reg: st?.reg_number || "" }; });
+  drawMembers();
+}
+function drawMembers() {
+  const q = $("mq").value.trim().toLowerCase(), r = $("mr").value;
+  const v = members.filter((m) => (!r || m.role === r) && (!q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)));
+  const pages = Math.max(1, Math.ceil(v.length / PAGE)); if (page >= pages) page = pages - 1;
+  $("mBody").innerHTML = v.slice(page * PAGE, page * PAGE + PAGE).map((m) => `<tr>
+    <td>${esc(m.name)}<br><small style="color:var(--muted)">${esc(m.email)}${m.reg ? " · " + esc(m.reg) : ""}</small></td><td>${esc(m.role.replace("_", " "))}</td>
+    <td>${m.role === "student" ? `<select data-cls="${esc(m.uid)}" aria-label="Class"><option value="">No class</option>${classes.map((c) => `<option value="${esc(c.id)}" ${c.id === m.cls ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : "–"}</td>
+    <td><span class="pill ${m.status === "active" ? "active" : m.status === "suspended" ? "suspended" : "removed"}">${esc(m.status)}</span></td>
+    <td>${m.role === "school_admin" ? "–" : `<div class="actions">${m.status === "active" ? `<button class="btn sm danger" data-ms="suspended" data-u="${esc(m.uid)}" type="button">Suspend</button>` : `<button class="btn sm ok" data-ms="active" data-u="${esc(m.uid)}" type="button">Activate</button>`}
+      ${m.status !== "removed" ? `<button class="btn sm" style="background:#64748b" data-ms="removed" data-u="${esc(m.uid)}" type="button">Remove</button>` : ""}</div>`}</td></tr>`).join("") || '<tr><td colspan="5">No members found.</td></tr>';
+  $("pg").textContent = `Page ${page + 1} of ${pages} (${v.length})`; $("prev").disabled = page === 0; $("next").disabled = page + 1 >= pages;
+}
+$("mq").oninput = () => { page = 0; drawMembers(); }; $("mr").onchange = () => { page = 0; drawMembers(); };
+$("prev").onclick = () => { page--; drawMembers(); }; $("next").onclick = () => { page++; drawMembers(); };
+$("mBody").addEventListener("change", async (e) => {
+  const s = e.target.closest("[data-cls]"); if (!s) return;
+  const { error } = await sb.rpc("set_student_class", { p_inst: instId, p_user: s.dataset.cls, p_class: s.value || null });
+  error ? flash(error.message) : (flash("Class updated.", true), loadClasses());
+});
+$("mBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-ms]"); if (!b) return;
+  if (b.dataset.ms === "removed" && !confirm("Remove this person from the school?")) return;
+  const { error } = await sb.rpc("set_member_status", { p_inst: instId, p_user: b.dataset.u, p_status: b.dataset.ms });
+  error ? flash(error.message) : (flash("Updated.", true), loadMembers(), loadOverview(), loadClasses());
+});
+
+$("aAdd").onclick = async () => {
+  const email = $("aEmail").value.trim(); if (!email) return flash("Enter the person's email.");
+  $("aAdd").disabled = true;
+  const { data, error } = await sb.rpc("add_member_by_email", { p_inst: instId, p_email: email, p_role: $("aRole").value, p_class: $("aClass").value || null, p_reg: $("aReg").value });
+  $("aAdd").disabled = false;
+  if (error) return flash(error.message);
+  if (data === "not_registered") return flash("No account with that email yet. Ask them to register first, or give them the school join code.");
+  flash("Added to the school.", true); $("aEmail").value = ""; $("aReg").value = ""; loadMembers(); loadOverview(); loadClasses();
+};
+
+/* bulk */
+$("tpl").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["email,role,class,reg_number\nstudent1@example.com,student,SS3 A,SS3/001\nteacher1@example.com,teacher,,\n"], { type: "text/csv" })); a.download = "school-members-template.csv"; a.click();
+};
+$("bFile").onchange = async (e) => {
+  const f = e.target.files[0]; bulk = []; $("bGo").classList.add("hidden"); $("bSum").textContent = ""; if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    bulk = raw.map((r) => { const k = {}; Object.keys(r).forEach((h) => (k[String(h).toLowerCase().replace(/[^a-z]/g, "")] = String(r[h]).trim()));
+      const g = (...n) => { for (const x of n) if (k[x]) return k[x]; return ""; };
+      return { email: g("email", "emailaddress"), role: g("role").toLowerCase() === "teacher" ? "teacher" : "student", class_name: g("class", "classname"), reg_number: g("regnumber", "regno", "reg", "registrationnumber") }; }).filter((r) => r.email);
+    const bad = bulk.filter((r) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email));
+    bulk = bulk.filter((r) => !bad.includes(r));
+    if (bulk.length > 2000) throw new Error("Maximum 2000 rows per file.");
+    $("bSum").innerHTML = `<b>${bulk.length}</b> row(s) ready` + (bad.length ? `, <b>${bad.length}</b> skipped for an invalid email` : "");
+    $("bGo").classList.toggle("hidden", !bulk.length);
+  } catch (err) { flash(err.message || String(err)); }
+};
+$("bGo").onclick = async () => {
+  $("bGo").disabled = true; let added = 0; const missing = [], errs = [];
+  for (let i = 0; i < bulk.length; i += 200) {
+    const { data, error } = await sb.rpc("bulk_add_members", { p_inst: instId, rows: bulk.slice(i, i + 200) });
+    if (error) { errs.push(error.message); continue; }
+    data.forEach((d) => d.result === "added" ? added++ : d.result === "not_registered" ? missing.push(d.email) : errs.push(`${d.email}: ${d.error}`));
+    $("bSum").textContent = `Processing… ${Math.min(i + 200, bulk.length)} of ${bulk.length}`;
+  }
+  $("bGo").disabled = false; $("bGo").classList.add("hidden"); $("bFile").value = ""; bulk = [];
+  $("bSum").innerHTML = `<b>${added}</b> added.` + (missing.length ? `<br><b>${missing.length}</b> not registered yet (they should register, then use the join code or be added again): ${missing.slice(0, 15).map(esc).join(", ")}${missing.length > 15 ? "…" : ""}` : "")
+    + (errs.length ? `<br><b>${errs.length}</b> failed: ${errs.slice(0, 5).map(esc).join(" | ")}` : "");
+  loadMembers(); loadOverview(); loadClasses();
+};
+
+/* ---------- exam access ---------- */
+async function loadExamAccess() {
+  const { data } = await sb.from("examinations").select("id,title,status").eq("institution_id", instId).order("created_at", { ascending: false });
+  exams = data || [];
+  $("xExam").innerHTML = exams.length ? exams.map((x) => `<option value="${esc(x.id)}">${esc(x.title)} (${esc(x.status)})</option>`).join("") : '<option value="">No examinations</option>';
+  drawAccess();
+}
+$("xExam").onchange = drawAccess;
+async function drawAccess() {
+  const id = $("xExam").value; if (!id) return ($("xBox").innerHTML = "");
+  const { data } = await sb.from("examination_classes").select("class_id").eq("examination_id", id); const on = new Set((data || []).map((x) => x.class_id));
+  $("xBox").innerHTML = classes.length ? classes.map((c) => `<div class="chk"><input type="checkbox" id="xc_${esc(c.id)}" value="${esc(c.id)}" ${on.has(c.id) ? "checked" : ""}><label for="xc_${esc(c.id)}" style="margin:0">${esc(c.name)}</label></div>`).join("")
+    + '<button id="xSave" class="btn" style="margin-top:12px" type="button">Save access</button>' : "<p>Create classes first.</p>";
+  if ($("xSave")) $("xSave").onclick = async () => {
+    const ids = [...$("xBox").querySelectorAll("input:checked")].map((i) => i.value);
+    const { data: n, error } = await sb.rpc("set_exam_classes", { p_exam: id, p_class_ids: ids });
+    error ? flash(error.message) : flash(n ? `Exam restricted to ${n} class(es).` : "Exam is open to every member of the school.", true);
+  };
+}
+</script>
+</body>
+</html>
