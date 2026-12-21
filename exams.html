@@ -274,7 +274,7 @@ async function showResults(id, title) {
     : '<p style="margin-bottom:14px;color:var(--muted)">Nobody is sitting this examination right now.</p>';
   $("resBody").innerHTML = rs.length ? rs.map((r) => `<tr><td>${esc(r.profiles?.full_name || r.profiles?.email)}</td><td>${esc(r.total_marks)}</td><td>${esc(r.percentage)}</td><td>${esc(r.grade)}</td>
     <td>${Math.round((r.time_used_sec || 0) / 60)} min</td><td>${r.is_published ? "Yes" : "No"}</td><td>${flags[r.session_id] || 0}</td></tr>`).join("") : '<tr><td colspan="7">No submissions yet.</td></tr>';
-  $("resBtns").innerHTML = `<button id="relBtn" class="btn ok sm" type="button">Release results now</button>
+  $("resBtns").innerHTML = `<a class="btn sm" href="results.html?exam=${esc(id)}">Full report, PDF and CSV</a> <button id="relBtn" class="btn ok sm" type="button">Release results now</button>
     <small style="display:block;margin-top:8px;color:var(--muted)">Flags count browser events such as tab switches or lost connection. They are for your review only and prove nothing on their own.</small>`;
   $("relBtn").onclick = async () => {
     const { data, error } = await sb.rpc("release_results", { p_exam: resExam });
