@@ -17,6 +17,10 @@
 </div>
 <main class="wrap">
   <h2 style="margin-bottom:12px;color:var(--navy2)">My examinations</h2>
+  <div class="panel" id="joinBox"><h2>Join a school</h2>
+    <p style="font-size:.9rem;color:var(--muted);margin-bottom:10px">Enter the code your school gave you to see its examinations.</p>
+    <div style="display:flex;gap:8px"><input id="jcode" placeholder="School code" maxlength="12" autocomplete="off" style="text-transform:uppercase"><button id="jgo" class="btn" type="button">Join</button></div>
+    <div id="jmsg" class="msg"></div></div>
   <div id="list"><p>Loading…</p></div>
   <div class="note" style="margin-top:8px">Practice mode, performance charts and revision materials arrive in later phases.</div>
 </main>
@@ -25,6 +29,15 @@
 const $ = (id) => document.getElementById(id);
 $("logout").onclick = async () => { await sb.auth.signOut(); location.replace("auth.html"); };
 const fmt = (d) => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+$("jgo").onclick = async () => {
+  const code = $("jcode").value.trim(); if (!code) return;
+  $("jgo").disabled = true;
+  const { data, error } = await sb.rpc("join_institution", { p_code: code });
+  $("jgo").disabled = false; const m = $("jmsg");
+  if (error) { m.textContent = error.message; m.className = "msg err"; return; }
+  m.textContent = "You have joined " + data + "."; m.className = "msg good"; setTimeout(() => location.reload(), 900);
+};
 
 (async function () {
   const { data: { session } } = await sb.auth.getSession();
