@@ -114,7 +114,7 @@ body{background:#eef2f9}
 <script>
 const $ = (id) => document.getElementById(id);
 const LETTER_KEYS = ["a", "b", "c", "d", "e"];
-const S = { sid: null, qs: [], subjects: [], idx: 0, ans: {}, pending: {}, offset: 0, deadline: 0, submitting: false, warned5: false, warned1: false, timer: null };
+const S = { sid: null, qs: [], subjects: [], idx: 0, ans: {}, pending: {}, offset: 0, deadline: 0, submitting: false, warned5: false, warned1: false, timer: null, checking: false };
 let examId, cand = "";
 const LS = () => "ecbt_pending_" + S.sid;
 
@@ -254,8 +254,22 @@ function tick() {
   $("timer").textContent = `${h}:${m}:${s}`; $("timer").classList.toggle("low", rem <= 300);
   if (rem <= 300 && rem > 60 && !S.warned5) { S.warned5 = true; toast("5 minutes remaining."); }
   if (rem <= 60 && rem > 0 && !S.warned1) { S.warned1 = true; toast("1 minute remaining."); }
-  if (rem <= 0 && !S.submitting) doSubmit(true);
+  if (rem <= 0 && !S.submitting && !S.checking) {
+    S.checking = true; // last server check: time may have been extended
+    syncTime().then(() => { S.checking = false; if (!S.submitting && S.deadline - (Date.now() + S.offset) <= 0) doSubmit(true); });
+  }
 }
+async function syncTime() {
+  if (!S.sid || S.submitting) return;
+  const { data, error } = await sb.rpc("get_session_time", { p_session: S.sid });
+  if (error || !data) return;
+  S.offset = new Date(data.server_now).getTime() - Date.now();
+  const nd = new Date(data.deadline_at).getTime();
+  if (nd > S.deadline + 1000) { S.warned5 = false; S.warned1 = false; toast("Your examiner has added extra time."); }
+  S.deadline = nd;
+  if (data.status !== "in_progress" && !S.submitting) location.replace("result.html?session=" + S.sid);
+}
+setInterval(syncTime, 30000);
 $("submit").onclick = () => {
   const un = S.qs.filter((q) => !S.ans[q.id]?.o).length, fl = S.qs.filter((q) => S.ans[q.id]?.f).length;
   const msg = `Submit your examination now?\n\nUnanswered: ${un}\nFlagged: ${fl}\n\nYou cannot change your answers after submitting.`;
