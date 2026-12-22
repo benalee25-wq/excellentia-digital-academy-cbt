@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning Centre – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;grid-template-columns:44px 1fr;gap:12px}
+.ico{width:44px;height:44px;border-radius:10px;background:#e8efff;display:flex;align-items:center;justify-content:center;font-size:1.4rem}
+.card h3{font-size:1rem;color:var(--navy2);margin-bottom:2px}.meta{color:var(--muted);font-size:.85rem}
+.pill.prem{background:#fef3c7;color:#92400e}
+.filters{display:grid;grid-template-columns:1fr;gap:10px}@media(min-width:700px){.filters{grid-template-columns:1fr 1fr 2fr}}
+video,iframe.pdf{width:100%;border-radius:10px;background:#000}video{max-height:60vh}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Learn</div><a class="btn ghost sm" href="my-exams.html">&larr; Back</a></div>
+<main class="wrap">
+  <div id="viewer" class="panel hidden"><div style="display:flex;justify-content:space-between;gap:8px"><h2 id="vTitle"></h2><button id="vClose" class="btn sm" style="background:#64748b" type="button">Close</button></div><div id="vBody"></div></div>
+  <div class="panel">
+    <div class="filters">
+      <div><label for="fs">Subject</label><select id="fs"></select></div>
+      <div><label for="ft">Type</label><select id="ft"><option value="">All types</option><option value="video">Videos</option><option value="pdf">PDF textbooks</option><option value="notes">Notes</option><option value="past_question">Past questions</option><option value="worked_solution">Worked solutions</option><option value="exercise">Practice exercises</option></select></div>
+      <div><label for="fq">Search</label><input id="fq" placeholder="Search by title"></div>
+    </div>
+    <div id="gMsg" class="msg"></div>
+  </div>
+  <div id="list"><p>Loading…</p></div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const ICON = { video: "🎬", pdf: "📘", notes: "📝", past_question: "📄", worked_solution: "✅", exercise: "✏️" };
+const LABEL = { video: "Video", pdf: "PDF textbook", notes: "Notes", past_question: "Past questions", worked_solution: "Worked solution", exercise: "Exercise" };
+let items = [], timer;
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: subs } = await sb.from("subjects").select("id,name").order("name");
+  const seen = new Set(), uniq = (subs || []).filter((s) => !seen.has(s.name.toLowerCase()) && seen.add(s.name.toLowerCase()));
+  $("fs").innerHTML = '<option value="">All subjects</option>' + uniq.map((s) => `<option value="${esc(s.id)}" data-n="${esc(s.name)}">${esc(s.name)}</option>`).join("");
+  const sn = (new URLSearchParams(location.search).get("subject") || "").toLowerCase();
+  if (sn) { const o = [...$("fs").options].find((x) => (x.dataset.n || "").toLowerCase() === sn); if (o) $("fs").value = o.value; }
+  load();
+})();
+$("fs").onchange = load; $("ft").onchange = load; $("fq").oninput = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
+
+async function load() {
+  const { data, error } = await sb.rpc("list_resources", { p_subject: $("fs").value || null, p_type: $("ft").value || null, p_q: $("fq").value.trim() || null });
+  if (error) return ($("list").innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  items = data;
+  $("list").innerHTML = items.length ? items.map((r, i) => `<div class="card"><div class="ico">${ICON[r.type] || "📚"}</div><div>
+      <h3>${esc(r.title)} ${r.premium ? '<span class="pill prem">Premium</span>' : ""}</h3>
+      <div class="meta">${esc(LABEL[r.type] || r.type)}${r.subject ? " · " + esc(r.subject) : ""}${r.topic ? " · " + esc(r.topic) : ""}</div>
+      ${r.description ? `<p style="font-size:.9rem;margin:6px 0">${esc(r.description)}</p>` : ""}
+      ${r.locked ? '<button class="btn sm" disabled type="button">Premium: ask your school or subscribe</button>' : `<button class="btn sm" data-i="${i}" type="button">Open</button>`}</div></div>`).join("")
+    : '<div class="panel">No learning materials found.</div>';
+}
+
+$("list").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-i]"); if (!b) return;
+  const r = items[+b.dataset.i]; b.disabled = true; $("gMsg").className = "msg";
+  try {
+    $("vTitle").textContent = r.title; $("vBody").innerHTML = "<p>Opening…</p>"; $("viewer").classList.remove("hidden"); $("viewer").scrollIntoView();
+    if (r.external_url) {
+      if (!/^https:\/\//.test(r.external_url)) throw new Error("This link is not secure and cannot be opened.");
+      const yt = r.external_url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/);
+      $("vBody").innerHTML = yt ? `<div style="position:relative;padding-top:56.25%"><iframe src="https://www.youtube-nocookie.com/embed/${esc(yt[1])}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px" allowfullscreen title="${esc(r.title)}"></iframe></div>` : "";
+      $("vBody").innerHTML += `<p style="margin-top:10px"><a class="btn" href="${esc(r.external_url)}" target="_blank" rel="noopener noreferrer">Open link in a new tab</a></p>`;
+    } else if (r.file_path) {
+      const { data, error } = await sb.storage.from("learning-resources").createSignedUrl(r.file_path, 3600); if (error) throw error;
+      const p = r.file_path.toLowerCase();
+      if (/\.(mp4|webm)$/.test(p)) $("vBody").innerHTML = `<video controls controlsList="nodownload" src="${esc(data.signedUrl)}"></video>`;
+      else if (/\.(png|jpe?g|webp)$/.test(p)) $("vBody").innerHTML = `<img src="${esc(data.signedUrl)}" alt="${esc(r.title)}" style="max-width:100%;border-radius:10px">`;
+      else $("vBody").innerHTML = `<p>Your file is ready.</p><a class="btn" href="${esc(data.signedUrl)}" target="_blank" rel="noopener noreferrer">Open / download</a>`;
+    } else throw new Error("This material has no file attached.");
+  } catch (err) { $("viewer").classList.add("hidden"); const m = $("gMsg"); m.textContent = err.message || String(err); m.className = "msg err"; }
+  b.disabled = false;
+});
+$("vClose").onclick = () => { $("vBody").innerHTML = ""; $("viewer").classList.add("hidden"); };
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:.95rem}.chk input{width:auto}
+.chips{display:flex;flex-wrap:wrap;gap:8px 16px}
+.opt{display:flex;gap:10px;width:100%;text-align:left;padding:12px;margin-top:8px;border:2px solid var(--line);border-radius:10px;background:#fff;font-size:1rem;cursor:pointer;color:var(--text)}
+.opt b{min-width:26px}.opt.sel{border-color:var(--royal);background:#e8efff}
+.opt.good{border-color:#059669;background:#ecfdf5}.opt.bad{border-color:#dc2626;background:#fef2f2}
+.opt:disabled{cursor:default}
+.qtext{font-size:1.1rem;white-space:pre-wrap;word-break:break-word;margin:6px 0 12px}
+.prog{height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden;margin:8px 0 14px}.prog i{display:block;height:100%;background:var(--royal)}
+.expl{background:#f1f5f9;border-radius:8px;padding:10px;margin-top:10px;font-size:.93rem;white-space:pre-wrap}
+.fb{margin-top:10px;font-weight:700}.fb.ok{color:var(--ok)}.fb.no{color:var(--bad)}
+.hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.rq{border-top:1px solid var(--line);padding:14px 0}.ro{padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;margin-top:6px}
+.ro.good{border-color:#059669;background:#ecfdf5}.ro.bad{border-color:#dc2626;background:#fef2f2}
+.big{text-align:center;padding:6px 0}.big .pct{font-size:3rem;font-weight:800;color:var(--royal);line-height:1}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Practice</div><a class="btn ghost sm" href="my-exams.html">&larr; Back</a></div>
+<main class="wrap">
+
+  <!-- SETUP -->
+  <div id="setup">
+    <div class="panel">
+      <h2>Start a practice session</h2>
+      <p style="font-size:.9rem;color:var(--muted);margin-bottom:8px">No timer and no pressure. Your practice does not count in exam results.</p>
+      <label for="pSubj">Subject</label><select id="pSubj"></select>
+      <div id="topicBox" style="margin-top:12px"></div>
+      <div id="yearBox" style="margin-top:12px"></div>
+      <label style="margin-top:12px">Difficulty</label>
+      <div class="chips" id="diffBox"><label class="chk"><input type="checkbox" value="easy"> Easy</label><label class="chk"><input type="checkbox" value="medium"> Medium</label><label class="chk"><input type="checkbox" value="hard"> Hard</label></div>
+      <div class="row2" style="margin-top:6px"><div><label for="pCount">Number of questions</label>
+        <select id="pCount"><option>5</option><option selected>10</option><option>20</option><option>30</option><option>50</option></select></div></div>
+      <label class="chk" style="margin-top:12px"><input id="pInstant" type="checkbox" checked> Show the correct answer and explanation straight after each question</label>
+      <button id="pStart" class="btn ok" style="margin-top:14px" type="button">Start practice</button>
+      <div id="sMsg" class="msg"></div>
+    </div>
+    <div class="panel"><h2>Recent practice</h2><div id="hist"><p>Loading…</p></div></div>
+  </div>
+
+  <!-- SESSION -->
+  <div id="sess" class="hidden">
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;gap:10px"><b id="sSubj"></b><span id="sNum"></span></div>
+      <div class="prog"><i id="sBar" style="width:0"></i></div>
+      <div style="color:var(--muted);font-size:.85rem" id="sTopic"></div>
+      <div class="qtext" id="qText"></div><div id="qImg"></div><div id="qOpts"></div>
+      <div id="qFb"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+        <button id="prev" class="btn" style="background:#64748b" type="button">&larr; Previous</button>
+        <button id="next" class="btn" type="button">Next &rarr;</button>
+        <button id="fin" class="btn ok" type="button">Finish practice</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESULT -->
+  <div id="done" class="hidden"></div>
+</main>
+
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("sMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+let cat = null, P = null;
+const show = (id) => ["setup", "sess", "done"].forEach((x) => $(x).classList.toggle("hidden", x !== id));
+
+/* ---------------- setup ---------------- */
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data, error } = await sb.rpc("practice_catalog");
+  if (error) return flash(error.message);
+  cat = data;
+  if (!cat.subjects.length) { $("setup").querySelector(".panel").innerHTML = '<h2>Practice</h2><div class="note">No practice questions are available to you yet. Your teachers or school can enable questions for practice.</div>'; loadHistory(); return; }
+  $("pSubj").innerHTML = cat.subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.count)})</option>`).join("");
+  const q = new URLSearchParams(location.search), sn = (q.get("subject") || "").toLowerCase();
+  const m = cat.subjects.find((s) => s.name.toLowerCase() === sn); if (m) $("pSubj").value = m.id;
+  $("pSubj").onchange = drawFilters; drawFilters();
+  const tn = (q.get("topic") || "").toLowerCase();
+  if (tn) { const t = cat.topics.find((x) => x.subject_id === $("pSubj").value && x.name.toLowerCase() === tn); if (t) { const el = $("topicBox").querySelector(`input[value="${t.id}"]`); if (el) el.checked = true; } }
+  loadHistory();
+})();
+
+function drawFilters() {
+  const sid = $("pSubj").value;
+  const tp = cat.topics.filter((t) => t.subject_id === sid), yr = cat.years.filter((y) => y.subject_id === sid);
+  $("topicBox").innerHTML = tp.length ? '<label>Topics <small style="font-weight:400;color:var(--muted)">(none ticked = all)</small></label><div class="chips">' + tp.map((t) => `<label class="chk"><input type="checkbox" value="${esc(t.id)}"> ${esc(t.name)} (${esc(t.count)})</label>`).join("") + "</div>" : "";
+  $("yearBox").innerHTML = yr.length ? '<label>Exam years <small style="font-weight:400;color:var(--muted)">(none ticked = all)</small></label><div class="chips">' + yr.map((y) => `<label class="chk"><input type="checkbox" value="${esc(y.year)}"> ${esc(y.year)}</label>`).join("") + "</div>" : "";
+}
+const checked = (box) => [...box.querySelectorAll("input:checked")].map((i) => i.value);
+
+$("pStart").onclick = () => begin({ subject_id: $("pSubj").value, topic_ids: checked($("topicBox")), years: checked($("yearBox")).map(Number), difficulties: checked($("diffBox")), count: Number($("pCount").value), instant: $("pInstant").checked });
+async function begin(cfg) {
+  $("pStart").disabled = true;
+  const { data, error } = await sb.rpc("start_practice", { p: cfg }); $("pStart").disabled = false;
+  if (error) return flash(error.message);
+  if (data.total < cfg.count) alert(`Only ${data.total} question(s) match your choices, so this session has ${data.total}.`);
+  open(data.session_id);
+}
+
+async function loadHistory() {
+  const { data, error } = await sb.rpc("list_my_practice");
+  if (error) return ($("hist").innerHTML = esc(error.message));
+  $("hist").innerHTML = data.length ? data.map((s) => `<div class="hrow"><div><b>${esc(s.subject)}</b><br><small style="color:var(--muted)">${esc(new Date(s.started_at).toLocaleDateString([], { dateStyle: "medium" }))} · ${esc(s.total)} questions${s.pct !== null && s.pct !== undefined ? " · " + esc(s.pct) + "%" : " · unfinished"}</small></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${s.status === "in_progress" ? `<button class="btn sm ok" data-open="${esc(s.id)}" type="button">Continue</button>` : `<button class="btn sm" data-open="${esc(s.id)}" type="button">Review</button>`}
+    <button class="btn sm" style="background:#64748b" data-rep="${esc(s.id)}" type="button">Repeat</button></div></div>`).join("") : "<p>No practice yet.</p>";
+  window._hist = data;
+}
+$("hist").addEventListener("click", (e) => {
+  const o = e.target.closest("[data-open]"), r = e.target.closest("[data-rep]");
+  if (o) open(o.dataset.open);
+  if (r) { const s = (window._hist || []).find((x) => x.id === r.dataset.rep); if (s) begin({ ...s.config, instant: s.instant }); }
+});
+
+/* ---------------- session ---------------- */
+async function open(sid) {
+  const { data, error } = await sb.rpc("get_practice_paper", { p_session: sid });
+  if (error) return flash(error.message);
+  P = { sid, qs: data.questions, ans: data.answers, idx: 0, instant: data.instant, subject: data.subject, done: data.status === "completed" };
+  if (P.done) return showResult();
+  const first = P.qs.findIndex((q) => !P.ans[q.id]?.o); P.idx = first < 0 ? 0 : first;
+  show("sess"); $("sSubj").textContent = P.subject; render();
+}
+function render() {
+  const q = P.qs[P.idx], a = P.ans[q.id] || {}, locked = P.instant && a.o;
+  $("sNum").textContent = `${P.idx + 1} / ${P.qs.length}`; $("sBar").style.width = ((P.qs.filter((x) => P.ans[x.id]?.o).length) / P.qs.length) * 100 + "%";
+  $("sTopic").textContent = q.topic ? "Topic: " + q.topic : ""; $("qText").textContent = q.text;
+  $("qImg").innerHTML = ""; if (q.image_url && /^https:\/\//.test(q.image_url)) { const im = document.createElement("img"); im.src = q.image_url; im.alt = "Question diagram"; im.style.cssText = "max-width:100%;max-height:300px;margin-bottom:10px;border-radius:8px"; $("qImg").appendChild(im); }
+  $("qOpts").innerHTML = "";
+  q.options.forEach((o) => {
+    const b = document.createElement("button"); b.type = "button"; b.disabled = !!locked;
+    let cls = "opt" + (a.o === o.id ? " sel" : "");
+    if (locked) { if (o.id === a.correct) cls = "opt good"; else if (o.id === a.o) cls = "opt bad"; }
+    b.className = cls; const l = document.createElement("b"); l.textContent = o.label + "."; const t = document.createElement("span"); t.textContent = o.text; b.append(l, t);
+    b.onclick = () => pick(q.id, o.id); $("qOpts").appendChild(b);
+  });
+  $("qFb").innerHTML = locked ? `<div class="fb ${a.is_correct ? "ok" : "no"}">${a.is_correct ? "Correct" : "Not quite"}</div>${a.explanation ? `<div class="expl"><b>Explanation:</b> ${esc(a.explanation)}</div>` : ""}` : "";
+  $("prev").disabled = P.idx === 0; $("next").disabled = P.idx === P.qs.length - 1;
+}
+async function pick(qid, oid) {
+  const a = P.ans[qid]; if (P.instant && a?.o) return;
+  const { data, error } = await sb.rpc("practice_answer", { p_session: P.sid, p_question: qid, p_option: oid });
+  if (error) return alert(error.message);
+  P.ans[qid] = P.instant ? { o: oid, correct: data.correct, is_correct: data.is_correct, explanation: data.explanation } : { o: oid };
+  render();
+}
+$("prev").onclick = () => { P.idx--; render(); window.scrollTo(0, 0); };
+$("next").onclick = () => { P.idx++; render(); window.scrollTo(0, 0); };
+$("fin").onclick = async () => {
+  const un = P.qs.filter((q) => !P.ans[q.id]?.o).length;
+  if (un && !confirm(`${un} question(s) are unanswered. Finish anyway?`)) return;
+  const { error } = await sb.rpc("finish_practice", { p_session: P.sid }); if (error) return alert(error.message);
+  P.done = true; showResult();
+};
+
+async function showResult() {
+  show("done");
+  const [{ data: s, error: e1 }, { data: rv, error: e2 }] = await Promise.all([sb.rpc("finish_practice", { p_session: P.sid }), sb.rpc("get_practice_review", { p_session: P.sid })]);
+  if (e1 || e2) return ($("done").innerHTML = `<div class="panel">${esc((e1 || e2).message)}</div>`);
+  $("done").innerHTML = `<div class="panel"><div class="big"><div class="pct">${esc(s.pct)}%</div><div>${esc(s.correct)} correct out of ${esc(s.total)}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px"><button id="again" class="btn ok" type="button">Practise again</button><a class="btn" href="practice.html" style="background:#64748b">New session</a><a class="btn" href="analytics.html">My progress</a></div></div>
+    <div class="panel"><h2>Review</h2>${rv.map((q, i) => `<div class="rq"><div style="color:var(--muted);font-size:.85rem">Question ${i + 1}${q.topic ? " · " + esc(q.topic) : ""} · <b style="color:${q.is_correct ? "var(--ok)" : "var(--bad)"}">${q.is_correct ? "Correct" : q.selected ? "Wrong" : "Not answered"}</b></div>
+      <div style="white-space:pre-wrap;margin:6px 0">${esc(q.text)}</div>
+      ${q.options.map((o) => { const c = o.id === q.correct, sel = o.id === q.selected; return `<div class="ro ${c ? "good" : sel ? "bad" : ""}"><b>${esc(o.label)}.</b> ${esc(o.text)}${c ? " ✓" : ""}${sel && !c ? " ✗ your answer" : ""}</div>`; }).join("")}
+      ${q.explanation ? `<div class="expl"><b>Explanation:</b> ${esc(q.explanation)}</div>` : ""}</div>`).join("")}</div>`;
+  $("again").onclick = () => { const cfg = P.cfg || null; sb.rpc("list_my_practice").then(({ data }) => { const m = (data || []).find((x) => x.id === P.sid); if (m) begin({ ...m.config, instant: m.instant }); else location.href = "practice.html"; }); };
+}
+</script>
+</body>
+</html>

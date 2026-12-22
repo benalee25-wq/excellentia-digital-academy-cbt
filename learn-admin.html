@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Learning Materials – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font:inherit}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:.95rem}.chk input{width:auto}
+.pill.prem{background:#fef3c7;color:#92400e}.pill.free{background:#d1fae5;color:#065f46}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Learning</div><a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a></div>
+<main class="wrap">
+  <div class="panel"><label for="inst">Materials for</label><select id="inst"></select></div>
+
+  <div class="panel">
+    <h2>Add learning material</h2>
+    <div class="row2">
+      <div><label for="rType">Type *</label><select id="rType"><option value="video">Video</option><option value="pdf">PDF textbook</option><option value="notes">Notes</option><option value="past_question">Past questions</option><option value="worked_solution">Worked solution</option><option value="exercise">Practice exercise</option></select></div>
+      <div><label for="rTitle">Title *</label><input id="rTitle"></div>
+      <div><label for="rSubj">Subject</label><select id="rSubj"></select></div>
+      <div><label for="rTopic">Topic</label><select id="rTopic"></select></div>
+    </div>
+    <label for="rDesc">Description</label><textarea id="rDesc" rows="2"></textarea>
+    <label for="rFile">Upload a file (PDF, MP4/WebM video, Word, PowerPoint, image; max 50 MB)</label><input id="rFile" type="file" accept=".pdf,.mp4,.webm,.docx,.pptx,.png,.jpg,.jpeg,.webp">
+    <label for="rUrl" style="margin-top:12px">…or paste a link (YouTube or any https link)</label><input id="rUrl" type="url" placeholder="https://">
+    <div class="chk"><input id="rPrem" type="checkbox"><label for="rPrem" style="margin:0">Premium only (needs an active subscription)</label></div>
+    <button id="rAdd" class="btn ok" style="margin-top:14px" type="button">Save material</button>
+    <div id="fMsg" class="msg"></div>
+  </div>
+
+  <div class="panel"><h2>Materials</h2><div class="scroll"><table><thead><tr><th>Title</th><th>Type</th><th>Subject</th><th>Access</th><th></th></tr></thead><tbody id="body"></tbody></table></div><div id="lMsg" class="msg"></div></div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (id, t, ok) => { const m = $(id); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+const TYPES = { video: "Video", pdf: "PDF", notes: "Notes", past_question: "Past questions", worked_solution: "Worked solution", exercise: "Exercise" };
+const MAX = 50 * 1024 * 1024, EXT = ["pdf", "mp4", "webm", "docx", "pptx", "png", "jpg", "jpeg", "webp"];
+let me, instId = null, subjects = [], items = [];
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["super_admin", "school_admin", "teacher"].includes(p.role)) return location.replace("dashboard.html");
+  me = p; let opts = [];
+  if (p.role === "super_admin") { opts.push({ id: "", name: "Platform-wide (all students)" }); const { data } = await sb.from("institutions").select("id,name").order("name"); (data || []).forEach((i) => opts.push(i)); }
+  else { const { data } = await sb.from("institution_members").select("institution_id, institutions(name)").eq("user_id", p.id).in("role", ["school_admin", "teacher"]).eq("status", "active");
+    (data || []).forEach((m) => opts.push({ id: m.institution_id, name: m.institutions?.name || "School" })); }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">You are not linked to a school yet.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = changeInst; changeInst();
+})();
+
+async function changeInst() {
+  instId = $("inst").value || null;
+  let q = sb.from("subjects").select("id,name,topics(id,name)").order("name"); q = instId ? q.eq("institution_id", instId) : q.is("institution_id", null);
+  subjects = (await q).data || [];
+  $("rSubj").innerHTML = '<option value="">No subject</option>' + subjects.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join(""); drawTopics(); load();
+}
+function drawTopics() { const s = subjects.find((x) => x.id === $("rSubj").value); $("rTopic").innerHTML = '<option value="">No topic</option>' + (s?.topics || []).map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(""); }
+$("rSubj").onchange = drawTopics;
+
+async function load() {
+  const { data, error } = await sb.rpc("list_resources", { p_inst: instId, p_only_inst: true });
+  if (error) return ($("body").innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`);
+  items = data;
+  $("body").innerHTML = items.length ? items.map((r) => `<tr><td><b>${esc(r.title)}</b><br><small style="color:var(--muted)">${r.file_path ? "File" : "Link"}</small></td><td>${esc(TYPES[r.type] || r.type)}</td><td>${esc(r.subject || "–")}${r.topic ? "<br><small>" + esc(r.topic) + "</small>" : ""}</td>
+    <td><span class="pill ${r.premium ? "prem" : "free"}">${r.premium ? "Premium" : "Free"}</span></td><td>${r.can_edit ? `<button class="btn sm danger" data-del="${esc(r.id)}" type="button">Delete</button>` : ""}</td></tr>`).join("") : '<tr><td colspan="5">No materials yet.</td></tr>';
+}
+
+$("rAdd").onclick = async () => {
+  const title = $("rTitle").value.trim(), f = $("rFile").files[0], url = $("rUrl").value.trim();
+  if (!title) return flash("fMsg", "Enter a title.");
+  if (!f && !url) return flash("fMsg", "Upload a file or paste a link.");
+  if (f && url) return flash("fMsg", "Use either a file or a link, not both.");
+  if (url && !/^https:\/\//i.test(url)) return flash("fMsg", "Links must start with https://");
+  $("rAdd").disabled = true; let path = null;
+  try {
+    if (f) {
+      const ext = (f.name.split(".").pop() || "").toLowerCase();
+      if (!EXT.includes(ext)) throw new Error("That file type is not allowed.");
+      if (f.size > MAX) throw new Error("The file is larger than 50 MB. Use a link for large videos.");
+      path = `${instId || "platform"}/${crypto.randomUUID()}.${ext}`; flash("fMsg", "Uploading… please keep this page open.", true);
+      const { error: ue } = await sb.storage.from("learning-resources").upload(path, f, { contentType: f.type || undefined }); if (ue) throw ue;
+    }
+    const { error } = await sb.from("learning_resources").insert({ institution_id: instId, subject_id: $("rSubj").value || null, topic_id: $("rTopic").value || null, type: $("rType").value,
+      title, description: $("rDesc").value.trim() || null, file_path: path, external_url: url || null, premium_only: $("rPrem").checked, uploaded_by: me.id });
+    if (error) { if (path) await sb.storage.from("learning-resources").remove([path]); throw error; }
+    flash("fMsg", "Material saved.", true); ["rTitle", "rDesc", "rUrl", "rFile"].forEach((i) => ($(i).value = "")); $("rPrem").checked = false; load();
+  } catch (e) { flash("fMsg", e.message || String(e)); }
+  $("rAdd").disabled = false;
+};
+
+$("body").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  if (!confirm("Delete this material? Students will lose access.")) return;
+  const r = items.find((x) => x.id === b.dataset.del);
+  if (r?.file_path) { const { error: se } = await sb.storage.from("learning-resources").remove([r.file_path]); if (se) return flash("lMsg", se.message); }
+  const { error } = await sb.from("learning_resources").delete().eq("id", b.dataset.del);
+  error ? flash("lMsg", error.message) : (flash("lMsg", "Deleted.", true), load());
+});
+</script>
+</body>
+</html>
