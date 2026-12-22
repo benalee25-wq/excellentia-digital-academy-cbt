@@ -47,6 +47,9 @@ $("logout").onclick = async () => { await sb.auth.signOut(); location.replace("a
     const rp = document.createElement("a");
     rp.href = "reports.html"; rp.className = "btn cyan sm"; rp.textContent = "Reports";
     $("logout").before(rp);
+    const lg = document.createElement("a");
+    lg.href = "learn-admin.html"; lg.className = "btn cyan sm"; lg.textContent = "Learning";
+    $("logout").before(lg);
     if (p.role === "super_admin") {
       const d = document.createElement("a");
       d.href = "school.html"; d.className = "btn cyan sm"; d.textContent = "School tools";
