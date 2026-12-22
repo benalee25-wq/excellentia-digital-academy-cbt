@@ -17,7 +17,7 @@
 </div>
 <main class="wrap">
   <h2 style="margin-bottom:12px;color:var(--navy2)">My examinations</h2>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><a class="btn" href="practice.html">Practice</a><a class="btn" href="learn.html">Learning centre</a><a class="btn" href="analytics.html">My progress</a></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><a class="btn" href="practice.html">Practice</a><a class="btn" href="learn.html">Learning centre</a><a class="btn" href="analytics.html">My progress</a><a class="btn" href="plans.html">Plans</a><a class="btn" href="notifications.html">Notifications</a></div>
   <div class="panel" id="joinBox"><h2>Join a school</h2>
     <p style="font-size:.9rem;color:var(--muted);margin-bottom:10px">Enter the code your school gave you to see its examinations.</p>
     <div style="display:flex;gap:8px"><input id="jcode" placeholder="School code" maxlength="12" autocomplete="off" style="text-transform:uppercase"><button id="jgo" class="btn" type="button">Join</button></div>
@@ -25,10 +25,17 @@
   <div id="list"><p>Loading…</p></div>
 </main>
 <script src="js/config.js"></script>
+<script src="js/pay.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 $("logout").onclick = async () => { await sb.auth.signOut(); location.replace("auth.html"); };
 const fmt = (d) => new Date(d).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-buy]"); if (!b) return;
+  b.disabled = true; b.textContent = "Opening payment…";
+  try { await PAY.checkout({ kind: "exam", exam_id: b.dataset.buy }); } catch (err) { alert(err.message); b.disabled = false; b.textContent = "Try again"; }
+});
 
 $("jgo").onclick = async () => {
   const code = $("jcode").value.trim(); if (!code) return;
@@ -57,6 +64,7 @@ $("jgo").onclick = async () => {
                              : `<a class="btn" href="result.html?session=${esc(x.session_id)}">Submitted · check result</a>`;
     else if (x.starts_at && new Date(x.starts_at) > now) act = `<button class="btn" disabled type="button">Opens ${esc(fmt(x.starts_at))}</button>`;
     else if (x.ends_at && new Date(x.ends_at) < now) act = `<button class="btn" disabled type="button">Ended</button>`;
+    else if (x.is_paid && !x.entitled) act = x.price_kobo > 0 ? `<button class="btn" data-buy="${esc(x.id)}" type="button">Buy for ${esc(PAY.naira(x.price_kobo))}</button> <a class="btn" style="background:#64748b" href="plans.html">Or subscribe</a>` : `<a class="btn" href="plans.html">Premium: view plans</a>`;
     else act = `<a class="btn" href="take.html?exam=${esc(x.id)}">Start examination</a>`;
     return `<div class="card"><h3>${esc(x.title)}</h3>
       <div class="meta">${esc(x.total_questions)} questions · ${esc(x.duration_min)} minutes${x.is_paid ? " · Premium" : ""}${x.ends_at ? "<br>Start before " + esc(fmt(x.ends_at)) : ""}</div>${act}</div>`;
