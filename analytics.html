@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Progress – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a class="btn ghost sm" href="my-exams.html">&larr; My examinations</a></div>
+<main class="wrap">
+  <h2 style="margin-bottom:12px;color:var(--navy2)">My progress</h2>
+  <div id="app"><p>Loading…</p></div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/analytics-ui.js"></script>
+<script>
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data, error } = await sb.rpc("my_analytics");
+  if (error) return (document.getElementById("app").innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  AUI.studentView(document.getElementById("app"), data, { self: true });
+})();
+</script>
+</body>
+</html>
