@@ -115,5 +115,42 @@ window.PDF = (function () {
     d.save(`Result-sheet-${fname(x.exam)}.pdf`);
   }
 
-  return { resultSlip, classReport };
+  /* ---------------- generic analytics report ----------------
+     x = { title, scope, filters, kpis:[[label,value]], sections:[{ title, cols:[{h,w,a}], rows:[[...]] }] }  (col widths sum to 182) */
+  function report(x) {
+    const d = newDoc(); header(d, x.title || "Analytics Report");
+    let y = 42;
+    d.setTextColor(...NAVY); d.setFont("helvetica", "bold"); d.setFontSize(15); d.text(clean(x.scope), 14, y, { maxWidth: 182 }); y += 7;
+    d.setFont("helvetica", "normal"); d.setFontSize(9); d.setTextColor(...GREY);
+    const fl = d.splitTextToSize(clean(x.filters || ""), 182); d.text(fl, 14, y); y += fl.length * 4.2 + 4;
+
+    (x.kpis || []).forEach(([k, v], i) => {
+      const col = i % 5, bx = 14 + col * 36.8; if (i > 0 && col === 0) y += 20;
+      d.setDrawColor(221, 228, 242); d.setFillColor(...LIGHT); d.roundedRect(bx, y, 34, 17, 2, 2, "FD");
+      d.setTextColor(...ROYAL); d.setFont("helvetica", "bold"); d.setFontSize(13); d.text(clean(v), bx + 17, y + 8, { align: "center" });
+      d.setTextColor(...GREY); d.setFont("helvetica", "normal"); d.setFontSize(7.5); d.text(clean(k), bx + 17, y + 14, { align: "center", maxWidth: 32 });
+    });
+    y += 26;
+
+    (x.sections || []).forEach((sec) => {
+      if (!sec.rows.length) return;
+      const drawHead = () => {
+        d.setFillColor(...NAVY); d.rect(14, y, 182, 7.5, "F"); d.setTextColor(255, 255, 255); d.setFont("helvetica", "bold"); d.setFontSize(8.5);
+        let cx = 14; sec.cols.forEach((c) => { d.text(clean(c.h), c.a === "r" ? cx + c.w - 2 : cx + 2, y + 5.2, { align: c.a === "r" ? "right" : "left" }); cx += c.w; }); y += 7.5;
+      };
+      if (y > 245) { d.addPage(); header(d, x.title || "Analytics Report"); y = 40; }
+      d.setTextColor(...NAVY); d.setFont("helvetica", "bold"); d.setFontSize(11.5); d.text(clean(sec.title), 14, y); y += 4; drawHead();
+      sec.rows.forEach((r, i) => {
+        if (y > 278) { d.addPage(); header(d, x.title || "Analytics Report"); y = 38; drawHead(); }
+        if (i % 2 === 0) { d.setFillColor(...LIGHT); d.rect(14, y, 182, 6.8, "F"); }
+        d.setTextColor(...INK); d.setFont("helvetica", "normal"); d.setFontSize(8.5);
+        let cx = 14; sec.cols.forEach((c, j) => { const t = clean(r[j]).slice(0, Math.floor(c.w * 0.62)); d.text(t, c.a === "r" ? cx + c.w - 2 : cx + 2, y + 4.7, { align: c.a === "r" ? "right" : "left" }); cx += c.w; }); y += 6.8;
+      });
+      y += 8;
+    });
+    footers(d, `Computer-generated on ${fmtDate(new Date())}. Confidential: for authorised staff only.`);
+    d.save(`Report-${fname(x.scope)}.pdf`);
+  }
+
+  return { resultSlip, classReport, report };
 })();
