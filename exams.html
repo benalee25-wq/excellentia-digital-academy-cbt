@@ -46,6 +46,8 @@ textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10
     <div class="chk"><input id="eShufQ" type="checkbox"><label for="eShufQ" style="margin:0">Shuffle questions within each subject</label></div>
     <div class="chk"><input id="eShufO" type="checkbox"><label for="eShufO" style="margin:0">Shuffle answer options</label></div>
     <div class="chk"><input id="eRev" type="checkbox" checked><label for="eRev" style="margin:0">Let students review answers after results are released</label></div>
+    <div class="chk"><input id="ePaid" type="checkbox"><label for="ePaid" style="margin:0">Paid examination (needs a premium subscription or a purchase)</label></div>
+    <div id="priceBox" class="hidden"><label for="ePrice">Price for this exam alone (₦). Leave empty to make it subscription-only</label><input id="ePrice" type="number" min="0" step="0.01"></div>
     <label for="eInst">Instructions shown before the exam</label>
     <textarea id="eInst" rows="4" placeholder="Leave empty for the standard instructions"></textarea>
     <h2 style="margin-top:18px">Subjects and number of questions</h2>
@@ -98,6 +100,7 @@ let me, instId = null, subjects = [], cats = [], resExam = null, editId = null, 
 })();
 
 $("eCat").onchange = () => { const c = cats.find((x) => x.id === $("eCat").value); if (c) $("eDur").value = c.default_duration_min; };
+$("ePaid").onchange = () => $("priceBox").classList.toggle("hidden", !$("ePaid").checked);
 $("eRel").onchange = () => $("relAtBox").classList.toggle("hidden", $("eRel").value !== "scheduled");
 
 async function changeInst() {
@@ -139,7 +142,7 @@ $("save").onclick = async () => {
       negative_marking: Number($("eNeg").value) || 0, shuffle_questions: $("eShufQ").checked, shuffle_options: $("eShufO").checked,
       show_review: $("eRev").checked, starts_at: iso($("eStart").value), ends_at: iso($("eEnd").value),
       result_release: rel, results_release_at: rel === "scheduled" ? iso($("eRelAt").value) : null,
-      status: $("eStatus").value, created_by: me.id }).select("id").single();
+      status: $("eStatus").value, created_by: me.id, is_paid: $("ePaid").checked, price_kobo: $("ePaid").checked && $("ePrice").value ? Math.round(Number($("ePrice").value) * 100) : null }).select("id").single();
     if (error) throw error;
     const { error: e2 } = await sb.from("examination_subjects").insert(rows.map((r, i) => ({ examination_id: ex.id, subject_id: r.id, question_count: r.n, sort_order: i })));
     if (e2) throw e2;
@@ -164,7 +167,7 @@ function resetBuilder() {
   $("lockNote").classList.add("hidden"); $("subRows").innerHTML = ""; $("bMsg").className = "msg";
   ["eTitle", "eInst", "eStart", "eEnd", "eRelAt"].forEach((i) => ($(i).value = ""));
   $("eCat").value = ""; $("eDur").value = 120; $("eMarks").value = 1; $("eNeg").value = 0; $("eRel").value = "immediate"; $("eStatus").value = "draft";
-  $("eShufQ").checked = false; $("eShufO").checked = false; $("eRev").checked = true; $("relAtBox").classList.add("hidden"); lockFields(false);
+  $("eShufQ").checked = false; $("eShufO").checked = false; $("eRev").checked = true; $("relAtBox").classList.add("hidden"); $("ePaid").checked = false; $("ePrice").value = ""; $("priceBox").classList.add("hidden"); lockFields(false);
 }
 async function openEdit(id) {
   const [{ data: e, error }, { data: subs }, { count }] = await Promise.all([
@@ -178,7 +181,7 @@ async function openEdit(id) {
   $("eNeg").value = e.negative_marking; $("eStart").value = toLocal(e.starts_at); $("eEnd").value = toLocal(e.ends_at);
   $("eRel").value = e.result_release; $("eRelAt").value = toLocal(e.results_release_at); $("relAtBox").classList.toggle("hidden", e.result_release !== "scheduled");
   $("eStatus").value = e.status === "archived" ? "closed" : e.status; $("eShufQ").checked = e.shuffle_questions; $("eShufO").checked = e.shuffle_options;
-  $("eRev").checked = e.show_review; $("eInst").value = e.instructions || "";
+  $("eRev").checked = e.show_review; $("eInst").value = e.instructions || ""; $("ePaid").checked = e.is_paid; $("ePrice").value = e.price_kobo ? e.price_kobo / 100 : ""; $("priceBox").classList.toggle("hidden", !e.is_paid);
   (subs || []).forEach((x) => addSubRow(x.subject_id, x.question_count));
   if (started) {
     lockFields(true);
@@ -204,6 +207,7 @@ async function saveEdit() {
   $("save").disabled = true;
   try {
     const { error } = await sb.rpc("update_examination", { p_exam: editId, p }); if (error) throw error;
+    const { error: pe } = await sb.from("examinations").update({ is_paid: $("ePaid").checked, price_kobo: $("ePaid").checked && $("ePrice").value ? Math.round(Number($("ePrice").value) * 100) : null }).eq("id", editId); if (pe) throw pe;
     const notes = [];
     if (!started) {
       const kept = new Set(rows.map((r) => r.id));
