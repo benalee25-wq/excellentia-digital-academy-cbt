@@ -56,7 +56,7 @@ async function load() {
       <h3>${esc(r.title)} ${r.premium ? '<span class="pill prem">Premium</span>' : ""}</h3>
       <div class="meta">${esc(LABEL[r.type] || r.type)}${r.subject ? " · " + esc(r.subject) : ""}${r.topic ? " · " + esc(r.topic) : ""}</div>
       ${r.description ? `<p style="font-size:.9rem;margin:6px 0">${esc(r.description)}</p>` : ""}
-      ${r.locked ? '<button class="btn sm" disabled type="button">Premium: ask your school or subscribe</button>' : `<button class="btn sm" data-i="${i}" type="button">Open</button>`}</div></div>`).join("")
+      ${r.locked ? '<a class="btn sm" href="plans.html">Premium: view plans</a>' : `<button class="btn sm" data-i="${i}" type="button">Open</button>`}</div></div>`).join("")
     : '<div class="panel">No learning materials found.</div>';
 }
 
