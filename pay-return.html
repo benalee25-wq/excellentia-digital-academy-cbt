@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body class="grad">
+<div class="auth-wrap"><div class="auth-card" style="text-align:center">
+  <div class="logo" style="color:var(--navy)">EXCELLENTIA <span style="color:var(--royal)">CBT</span></div>
+  <h2 id="t" style="margin-top:14px;color:var(--navy2)">Checking your payment…</h2>
+  <p id="m" style="margin-top:8px;color:var(--muted)">Please wait. Do not close this page.</p>
+  <div id="btns" style="margin-top:18px"></div>
+</div></div>
+<script src="js/config.js"></script>
+<script src="js/pay.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const ref = new URLSearchParams(location.search).get("reference") || new URLSearchParams(location.search).get("trxref");
+const show = (t, m, btns) => { $("t").textContent = t; $("m").textContent = m; $("btns").innerHTML = btns || ""; };
+
+(async function () {
+  if (!ref) return show("No payment found", "This page needs a payment reference.", '<a class="btn" href="my-exams.html">Go to my examinations</a>');
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return show("Please log in", "Log in, then open this page again to confirm your payment.", '<a class="btn" href="auth.html">Log in</a>');
+  for (let i = 0; i < 6; i++) {
+    try {
+      const r = await PAY.call({ action: "verify", reference: ref });
+      if (r.status === "success") { sb.rpc("run_billing_maintenance"); return show("Payment successful", "Thank you. Your purchase is now active.", '<a class="btn ok" href="my-exams.html">Go to my examinations</a> <a class="btn" href="learn.html">Learning centre</a>'); }
+      if (r.status === "failed" || r.status === "mismatch") return show("Payment not completed", r.message || "The payment did not go through. You have not been charged for an active plan.", '<a class="btn" href="plans.html">Back to plans</a>');
+    } catch (e) { if (i === 5) return show("Could not confirm yet", e.message + " If you were charged, wait a minute and refresh this page.", '<a class="btn" href="plans.html">Back to plans</a>'); }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  show("Still confirming", "Your bank has not confirmed the payment yet. Wait a minute, then refresh this page. If you were charged, your access will be activated automatically.", '<a class="btn" href="plans.html">Back to plans</a>');
+})();
+</script>
+</body>
+</html>

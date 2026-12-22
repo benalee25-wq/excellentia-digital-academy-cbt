@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billing – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>td input[type=number]{width:110px;padding:6px}td input[type=text]{padding:6px;min-width:150px}td input[type=checkbox]{width:auto}
+.chk{display:flex;gap:8px;align-items:center;font-size:.95rem}.pill.success{background:#d1fae5;color:#065f46}.pill.failed{background:#fee2e2;color:#991b1b}.pill.cancelled,.pill.expired{background:#e2e8f0;color:#334155}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Billing</div><a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a></div>
+<main class="wrap">
+  <div id="gMsg" class="msg"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="panel"><h2>Plans</h2>
+    <p style="font-size:.9rem;color:var(--muted);margin-bottom:8px">Set the price (in naira) and tick Active to put a plan on sale. Prices are always read from here, never from the browser.</p>
+    <div class="scroll"><table><thead><tr><th>Plan</th><th>For</th><th>Price (₦)</th><th>Days</th><th>Active</th><th></th></tr></thead><tbody id="plans"></tbody></table></div>
+    <h2 style="margin-top:18px">New plan</h2>
+    <div class="row2">
+      <div><label for="nCode">Code (lowercase, no spaces)</label><input id="nCode" placeholder="student_term"></div>
+      <div><label for="nName">Name</label><input id="nName"></div>
+      <div><label for="nKind">Type</label><select id="nKind"><option value="premium_student">Premium student</option><option value="school">School</option><option value="tutorial_centre">Tutorial centre</option></select></div>
+      <div><label for="nPrice">Price (₦)</label><input id="nPrice" type="number" min="0" step="0.01"></div>
+      <div><label for="nDays">Duration (days)</label><input id="nDays" type="number" min="1" value="30"></div>
+    </div><button id="nAdd" class="btn sm" style="margin-top:10px" type="button">Add plan</button>
+  </div>
+
+  <div class="panel"><h2>Grant a subscription (bank transfer, scholarship, etc.)</h2>
+    <div class="row2">
+      <div><label for="gPlan">Plan</label><select id="gPlan"></select></div>
+      <div id="gUserBox"><label for="gEmail">Student email</label><input id="gEmail" type="email"></div>
+      <div id="gInstBox" class="hidden"><label for="gInst">School</label><select id="gInst"></select></div>
+      <div><label for="gDays">Days (leave empty for the plan's default)</label><input id="gDays" type="number" min="1"></div>
+      <div><label for="gNote">Note (e.g. bank transfer ref)</label><input id="gNote"></div>
+    </div><button id="gGo" class="btn ok" style="margin-top:10px" type="button">Grant</button>
+  </div>
+
+  <div class="panel"><h2>Subscriptions</h2>
+    <button id="maint" class="btn sm" style="margin-bottom:10px;background:#64748b" type="button">Expire old subscriptions and send reminders</button>
+    <div class="scroll"><table><thead><tr><th>Who</th><th>Plan</th><th>Status</th><th>Ends</th><th></th></tr></thead><tbody id="subs"></tbody></table></div></div>
+
+  <div class="panel"><h2>Payments</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Who</th><th>For</th><th>Amount</th><th>Via</th><th>Status</th></tr></thead><tbody id="pays"></tbody></table></div></div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/pay.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); m.scrollIntoView({ block: "nearest" }); };
+const fmt = (d) => (d ? new Date(d).toLocaleDateString([], { dateStyle: "medium" }) : "–");
+let plans = [], insts = [];
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+  if (!p || p.role !== "super_admin") return location.replace("dashboard.html");
+  const { data: i } = await sb.from("institutions").select("id,name").order("name"); insts = i || [];
+  $("gInst").innerHTML = insts.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  await loadPlans(); loadSubs(); loadPays(); loadStats();
+})();
+
+async function loadStats() {
+  const [a, b, c] = await Promise.all([
+    sb.from("subscriptions").select("*", { count: "exact", head: true }).eq("status", "active"),
+    sb.from("payments").select("amount_kobo").eq("status", "success").range(0, 4999),
+    sb.from("subscriptions").select("*", { count: "exact", head: true }).eq("status", "active").lt("expires_at", new Date(Date.now() + 7 * 864e5).toISOString())]);
+  const rev = (b.data || []).reduce((s, x) => s + Number(x.amount_kobo), 0);
+  $("stats").innerHTML = [["Active subscriptions", a.count ?? 0], ["Expiring in 7 days", c.count ?? 0], ["Revenue", PAY.naira(rev)], ["Paid payments", (b.data || []).length]].map(([l, n]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
+}
+
+async function loadPlans() {
+  const { data, error } = await sb.from("plans").select("*").order("sort_order"); if (error) return flash(error.message);
+  plans = data;
+  $("plans").innerHTML = plans.map((x) => `<tr data-id="${esc(x.id)}"><td><input type="text" class="pn" value="${esc(x.name)}"><br><small style="color:var(--muted)">${esc(x.code)} · ${esc(x.kind)}</small></td><td>${esc(x.audience)}</td>
+    <td><input type="number" class="pp" min="0" step="0.01" value="${x.price_kobo / 100}"></td><td><input type="number" class="pd" min="1" value="${esc(x.duration_days)}" style="width:80px"></td>
+    <td><input type="checkbox" class="pa" ${x.is_active ? "checked" : ""} aria-label="Active"></td><td><button class="btn sm" data-save="${esc(x.id)}" type="button">Save</button></td></tr>`).join("");
+  $("gPlan").innerHTML = plans.map((x) => `<option value="${esc(x.id)}" data-aud="${esc(x.audience)}">${esc(x.name)} (${x.audience === "student" ? "student" : "school"})</option>`).join(""); toggleGrant();
+}
+$("plans").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-save]"); if (!b) return; const tr = b.closest("tr");
+  const price = Number(tr.querySelector(".pp").value), days = parseInt(tr.querySelector(".pd").value, 10), active = tr.querySelector(".pa").checked;
+  if (active && !(price > 0)) return flash("Set a price above zero before activating a plan.");
+  const { error } = await sb.from("plans").update({ name: tr.querySelector(".pn").value.trim(), price_kobo: Math.round(price * 100), duration_days: days || 30, is_active: active }).eq("id", b.dataset.save);
+  error ? flash(error.message) : (flash("Plan saved.", true), loadPlans());
+});
+$("nAdd").onclick = async () => {
+  const kind = $("nKind").value, price = Number($("nPrice").value) || 0;
+  const { error } = await sb.from("plans").insert({ code: $("nCode").value.trim(), name: $("nName").value.trim(), kind, audience: kind === "premium_student" ? "student" : "institution",
+    price_kobo: Math.round(price * 100), duration_days: parseInt($("nDays").value, 10) || 30, is_active: false, sort_order: plans.length + 1 });
+  error ? flash(error.code === "23505" ? "That code is already used." : error.message) : (flash("Plan added (inactive). Set the price and activate it.", true), ["nCode", "nName", "nPrice"].forEach((i) => ($(i).value = "")), loadPlans());
+};
+
+function toggleGrant() { const aud = $("gPlan").selectedOptions[0]?.dataset.aud; $("gUserBox").classList.toggle("hidden", aud !== "student"); $("gInstBox").classList.toggle("hidden", aud !== "institution"); }
+$("gPlan").onchange = toggleGrant;
+$("gGo").onclick = async () => {
+  const aud = $("gPlan").selectedOptions[0]?.dataset.aud; let user = null, inst = null;
+  if (aud === "student") {
+    const email = $("gEmail").value.trim(); if (!email) return flash("Enter the student's email.");
+    const { data: u } = await sb.from("profiles").select("id").ilike("email", email).maybeSingle(); if (!u) return flash("No account with that email.");
+    user = u.id;
+  } else inst = $("gInst").value;
+  if (!confirm("Grant this subscription?")) return;
+  const { error } = await sb.rpc("admin_grant_subscription", { p_user: user, p_inst: inst, p_plan: $("gPlan").value, p_days: $("gDays").value ? parseInt($("gDays").value, 10) : null, p_note: $("gNote").value });
+  if (error) return flash(error.message);
+  flash("Subscription granted.", true); $("gEmail").value = ""; $("gNote").value = ""; loadSubs(); loadPays(); loadStats();
+};
+
+async function loadSubs() {
+  const { data, error } = await sb.from("subscriptions").select("id,status,expires_at,plan,profiles(full_name,email),institutions(name),plans(name)").order("created_at", { ascending: false }).limit(100);
+  if (error) return ($("subs").innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`);
+  $("subs").innerHTML = data.length ? data.map((s) => `<tr><td>${esc(s.profiles?.full_name || s.profiles?.email || s.institutions?.name || "–")}${s.institutions ? "<br><small>school licence</small>" : ""}</td><td>${esc(s.plans?.name || s.plan)}</td>
+    <td><span class="pill ${s.status === "active" ? "active" : esc(s.status)}">${esc(s.status)}</span></td><td>${esc(fmt(s.expires_at))}</td>
+    <td>${s.status === "active" ? `<button class="btn sm danger" data-cancel="${esc(s.id)}" type="button">Cancel</button>` : ""}</td></tr>`).join("") : '<tr><td colspan="5">No subscriptions yet.</td></tr>';
+}
+$("subs").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-cancel]"); if (!b || !confirm("Cancel this subscription now?")) return;
+  const { error } = await sb.rpc("admin_cancel_subscription", { p_sub: b.dataset.cancel });
+  error ? flash(error.message) : (flash("Cancelled.", true), loadSubs(), loadStats());
+});
+$("maint").onclick = async () => { const { data, error } = await sb.rpc("run_billing_maintenance"); error ? flash(error.message) : (flash(`${data} subscription(s) marked expired. Reminders sent.`, true), loadSubs(), loadStats()); };
+
+async function loadPays() {
+  const { data, error } = await sb.from("payments").select("reference,amount_kobo,status,provider,created_at,profiles(full_name,email),plans(name),examinations(title)").order("created_at", { ascending: false }).limit(100);
+  if (error) return ($("pays").innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`);
+  $("pays").innerHTML = data.length ? data.map((y) => `<tr><td>${esc(fmt(y.created_at))}</td><td>${esc(y.profiles?.full_name || y.profiles?.email || "–")}</td><td>${esc(y.plans?.name || y.examinations?.title || "–")}</td>
+    <td>${esc(PAY.naira(y.amount_kobo))}</td><td>${esc(y.provider)}<br><small style="color:var(--muted)">${esc(y.reference)}</small></td><td><span class="pill ${esc(y.status === "success" ? "success" : y.status === "failed" ? "failed" : "pending")}">${esc(y.status)}</span></td></tr>`).join("") : '<tr><td colspan="6">No payments yet.</td></tr>';
+}
+</script>
+</body>
+</html>

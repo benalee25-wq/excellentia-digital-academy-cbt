@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plans – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.plan{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.plan h3{color:var(--navy2)}.price{font-size:1.6rem;font-weight:800;color:var(--royal);margin:6px 0}.meta{color:var(--muted);font-size:.9rem}
+.sub{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:10px 12px;margin-bottom:8px}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Plans</div><a id="back" class="btn ghost sm" href="my-exams.html">&larr; Back</a></div>
+<main class="wrap">
+  <div id="gMsg" class="msg"></div>
+  <div class="panel"><h2>My subscription</h2><div id="mine"><p>Loading…</p></div></div>
+  <div id="stud"></div>
+  <div id="inst" class="hidden"><h2 style="margin:6px 0 10px;color:var(--navy2)">School licences</h2>
+    <div class="panel"><label for="iSel">School</label><select id="iSel"></select></div><div id="instPlans"></div></div>
+  <div class="panel"><h2>Payment history</h2><div class="scroll"><table><thead><tr><th>Date</th><th>For</th><th>Amount</th><th>Status</th></tr></thead><tbody id="hist"></tbody></table></div></div>
+</main>
+<script src="js/config.js"></script>
+<script src="js/pay.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); m.scrollIntoView({ block: "nearest" }); };
+const fmt = (d) => new Date(d).toLocaleDateString([], { dateStyle: "medium" });
+let plans = [];
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+  if (p && p.role !== "student") $("back").href = p.role === "school_admin" ? "school.html" : "dashboard.html";
+  const [{ data: pl }, { data: b, error }] = await Promise.all([sb.from("plans").select("*").eq("is_active", true).order("sort_order"), sb.rpc("my_billing")]);
+  if (error) return flash(error.message);
+  plans = pl || [];
+
+  $("mine").innerHTML = b.subscriptions.length ? b.subscriptions.map((s) => `<div class="sub"><b>${esc(s.plan)}</b>${s.scope === "school" ? " · " + esc(s.school) + " (school licence)" : ""}<br><small>Active until ${esc(s.expires_at ? fmt(s.expires_at) : "no end date")}</small></div>`).join("") : "<p>You have no active subscription.</p>";
+  $("hist").innerHTML = b.payments.length ? b.payments.map((y) => `<tr><td>${esc(fmt(y.created_at))}</td><td>${esc(y.what)}</td><td>${esc(PAY.naira(y.amount_kobo))}</td><td>${esc(y.status)}</td></tr>`).join("") : '<tr><td colspan="4">No payments yet.</td></tr>';
+
+  const card = (x, extra) => `<div class="plan"><h3>${esc(x.name)}</h3><div class="price">${esc(PAY.naira(x.price_kobo))}</div><div class="meta">${esc(x.duration_days)} days</div>
+    ${x.description ? `<p style="margin:8px 0">${esc(x.description)}</p>` : ""}<button class="btn" data-plan="${esc(x.id)}" ${extra || ""} type="button">Subscribe</button></div>`;
+  const sp = plans.filter((x) => x.audience === "student" && x.price_kobo > 0);
+  $("stud").innerHTML = '<h2 style="margin:6px 0 10px;color:var(--navy2)">Premium plans</h2>' + (sp.length ? sp.map((x) => card(x)).join("") : '<div class="panel">No plans are available yet. Please check back soon.</div>');
+
+  const { data: mem } = await sb.from("institution_members").select("institution_id, institutions(name)").eq("user_id", session.user.id).eq("role", "school_admin").eq("status", "active");
+  const ip = plans.filter((x) => x.audience === "institution" && x.price_kobo > 0);
+  if ((mem || []).length && ip.length) {
+    $("iSel").innerHTML = mem.map((m) => `<option value="${esc(m.institution_id)}">${esc(m.institutions?.name || "School")}</option>`).join("");
+    $("instPlans").innerHTML = ip.map((x) => card(x, 'data-inst="1"')).join(""); $("inst").classList.remove("hidden");
+  }
+})();
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-plan]"); if (!b) return;
+  b.disabled = true; b.textContent = "Opening payment…";
+  try { await PAY.checkout({ kind: "plan", plan_id: b.dataset.plan, institution_id: b.dataset.inst ? $("iSel").value : undefined }); }
+  catch (err) { flash(err.message); b.disabled = false; b.textContent = "Subscribe"; }
+});
+</script>
+</body>
+</html>

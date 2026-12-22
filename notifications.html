@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notifications – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.n{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}.n.new{border-left:5px solid var(--royal)}.n small{color:var(--muted)}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span></div><a id="back" class="btn ghost sm" href="my-exams.html">&larr; Back</a></div>
+<main class="wrap"><h2 style="margin-bottom:12px;color:var(--navy2)">Notifications</h2><div id="list"><p>Loading…</p></div></main>
+<script src="js/config.js"></script>
+<script>
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+  if (p && p.role !== "student") document.getElementById("back").href = p.role === "school_admin" ? "school.html" : "dashboard.html";
+  const { data, error } = await sb.from("notifications").select("id,title,body,created_at,is_read,user_id").order("created_at", { ascending: false }).limit(50);
+  const el = document.getElementById("list");
+  if (error) return (el.innerHTML = `<div class="panel">${esc(error.message)}</div>`);
+  el.innerHTML = data.length ? data.map((n) => `<div class="n ${n.is_read ? "" : "new"}"><b>${esc(n.title)}</b>${n.body ? `<div>${esc(n.body)}</div>` : ""}<small>${esc(new Date(n.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }))}</small></div>`).join("") : '<div class="panel">No notifications yet.</div>';
+  if (data.some((n) => !n.is_read && n.user_id === session.user.id)) await sb.from("notifications").update({ is_read: true }).eq("user_id", session.user.id).eq("is_read", false);
+})();
+</script>
+</body>
+</html>
