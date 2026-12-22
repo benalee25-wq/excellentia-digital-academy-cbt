@@ -55,8 +55,9 @@ window.AUI = (function () {
     const weakSubj = subj.filter((s) => Number(s.pct) < 50).sort((a, b) => a.pct - b.pct);
 
     const rec = [];
-    weak.forEach((t) => rec.push(`<b>${esc(tn(t))}</b> (${esc(t.subject)}): ${esc(t.correct)} of ${esc(t.total)} correct (${esc(t.pct)}%). Re-read your notes, then practise this topic again.`));
-    weakSubj.forEach((s) => { if (!weak.some((t) => t.subject === s.name)) rec.push(`<b>${esc(s.name)}</b> overall: ${esc(s.pct)}% correct. Spend extra study time on this subject.`); });
+    const links = (s, t) => (opts.self ? ` <a href="practice.html?subject=${encodeURIComponent(s)}${t && t !== "General" ? "&topic=" + encodeURIComponent(t) : ""}">Practise</a> · <a href="learn.html?subject=${encodeURIComponent(s)}">Study materials</a>` : "");
+    weak.forEach((t) => rec.push(`<b>${esc(tn(t))}</b> (${esc(t.subject)}): ${esc(t.correct)} of ${esc(t.total)} correct (${esc(t.pct)}%). Re-read your notes, then practise this topic again.${links(t.subject, t.topic)}`));
+    weakSubj.forEach((s) => { if (!weak.some((t) => t.subject === s.name)) rec.push(`<b>${esc(s.name)}</b> overall: ${esc(s.pct)}% correct. Spend extra study time on this subject.${links(s.name, "")}`); });
 
     el.innerHTML = `
       <div class="stats">
