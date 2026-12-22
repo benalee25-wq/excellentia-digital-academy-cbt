@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports &amp; Analytics – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.filters{display:grid;grid-template-columns:1fr;gap:10px}@media(min-width:700px){.filters{grid-template-columns:repeat(3,1fr)}}
+.cbox{position:relative;height:240px}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+</head>
+<body>
+<div class="grad topbar">
+  <div class="logo">EXCELLENTIA <span>CBT</span> · Reports</div>
+  <a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a>
+</div>
+<main class="wrap">
+  <div class="panel">
+    <div class="filters">
+      <div><label for="inst">School</label><select id="inst"></select></div>
+      <div><label for="exam">Examination</label><select id="exam"></select></div>
+      <div><label for="cls">Class</label><select id="cls"></select></div>
+      <div><label for="subj">Subject</label><select id="subj"></select></div>
+      <div><label for="from">From</label><input id="from" type="date"></div>
+      <div><label for="to">To</label><input id="to" type="date"></div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><button id="go" class="btn" type="button">Show report</button><button id="pdf" class="btn ok hidden" type="button">Download PDF report</button></div>
+    <div id="gMsg" class="msg"></div>
+  </div>
+
+  <div id="out" class="hidden">
+    <div id="platform" class="stats"></div>
+    <div class="stats" id="kpis"></div>
+    <div class="panel"><h2>Participation and average score</h2><div class="cbox"><canvas id="chTrend" aria-label="Participation trend"></canvas></div></div>
+    <div class="row2">
+      <div class="panel"><h2>Subject performance</h2><div class="cbox"><canvas id="chSubj" aria-label="Subject performance"></canvas></div></div>
+      <div class="panel"><h2 id="grpTitle">By class</h2><div class="cbox"><canvas id="chGrp" aria-label="Average by group"></canvas></div></div>
+    </div>
+    <div class="panel"><h2>Examinations</h2><div class="scroll"><table><thead><tr><th>Examination</th><th>Taken</th><th>Avg</th><th>High</th><th>Low</th><th>Pass</th></tr></thead><tbody id="tExams"></tbody></table></div></div>
+    <div class="row2">
+      <div class="panel"><h2>Weakest topics</h2><div id="weak"></div></div>
+      <div class="panel"><h2>Top students</h2><div class="scroll"><table style="min-width:0"><tbody id="top"></tbody></table></div></div>
+    </div>
+    <div id="stuPanel" class="hidden"><h2 id="stuTitle" style="margin:10px 0;color:var(--navy2)"></h2><div id="stuBody"></div></div>
+  </div>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/analytics-ui.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+let me, data = null, scopeName = "";
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+  if (!p || !["super_admin", "school_admin", "teacher"].includes(p.role)) return location.replace("dashboard.html");
+  me = p; let opts = [];
+  if (p.role === "super_admin") { opts.push({ id: "", name: "All schools (platform)" }); const { data } = await sb.from("institutions").select("id,name").order("name"); (data || []).forEach((i) => opts.push(i)); }
+  else { const { data } = await sb.from("institution_members").select("institution_id, institutions(name)").eq("user_id", p.id).in("role", ["school_admin", "teacher"]).eq("status", "active");
+    (data || []).forEach((m) => opts.push({ id: m.institution_id, name: m.institutions?.name || "School" })); }
+  if (!opts.length) { document.querySelector("main").innerHTML = '<div class="panel">You are not linked to a school yet.</div>'; return; }
+  $("inst").innerHTML = opts.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join("");
+  $("inst").onchange = loadFilters; await loadFilters();
+})();
+
+async function loadFilters() {
+  const inst = $("inst").value || null;
+  let eq = sb.from("examinations").select("id,title").eq("mode", "exam").order("created_at", { ascending: false }).limit(200); if (inst) eq = eq.eq("institution_id", inst);
+  let sq = sb.from("subjects").select("id,name").order("name").limit(300); if (inst) sq = sq.or(`institution_id.eq.${inst},institution_id.is.null`);
+  const [e, s, c] = await Promise.all([eq, sq, inst ? sb.from("classes").select("id,name").eq("institution_id", inst).order("name") : Promise.resolve({ data: [] })]);
+  const all = (l, d) => `<option value="">${l}</option>` + (d || []).map((x) => `<option value="${esc(x.id)}">${esc(x.title || x.name)}</option>`).join("");
+  $("exam").innerHTML = all("All examinations", e.data); $("subj").innerHTML = all("All subjects", s.data); $("cls").innerHTML = all(inst ? "All classes" : "Choose a school first", c.data); $("cls").disabled = !inst;
+}
+
+$("go").onclick = async () => {
+  $("gMsg").className = "msg"; $("go").disabled = true;
+  const args = { p_inst: $("inst").value || null, p_from: $("from").value || null, p_to: $("to").value || null, p_exam: $("exam").value || null, p_class: $("cls").value || null, p_subject: $("subj").value || null };
+  const { data: d, error } = await sb.rpc("analytics_overview", args); $("go").disabled = false;
+  if (error) return flash(error.message);
+  data = d; scopeName = $("inst").selectedOptions[0].textContent; render(d);
+};
+
+function render(d) {
+  $("out").classList.remove("hidden"); $("pdf").classList.remove("hidden"); $("stuPanel").classList.add("hidden");
+  const pf = d.platform;
+  $("platform").innerHTML = pf ? [["Users", pf.users], ["Students", pf.students_total], ["Schools", pf.institutions], ["Active subscriptions", pf.active_subscriptions], ["Revenue (₦)", (pf.revenue_kobo / 100).toLocaleString()]]
+    .map(([l, n]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("") : "";
+  const c = d.counts, r = d.results;
+  $("kpis").innerHTML = [["Results", r.count], ["Average", r.avg + "%"], ["Pass rate (50%+)", r.pass_rate + "%"], ["Active students", d.active_students], ["Students enrolled", c.students],
+    ["Exams", c.exams], ["Open now", c.exams_open], ["Pending", c.exams_pending], ["Completed", c.exams_closed], ["Sitting now", c.in_progress]]
+    .map(([l, n]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
+  const t = d.trend || [];
+  AUI.combo($("chTrend"), t.map((x) => AUI.fmtD(x.day)), t.map((x) => x.count), t.map((x) => Number(x.avg)));
+  const sj = d.subjects || []; AUI.hbar($("chSubj"), sj.map((x) => x.name), sj.map((x) => Number(x.correct_pct)));
+  const grp = d.institutions.length ? d.institutions : d.classes; $("grpTitle").textContent = d.institutions.length ? "By school" : "By class";
+  AUI.vbar($("chGrp"), grp.map((x) => x.name), grp.map((x) => Number(x.avg)));
+  $("tExams").innerHTML = d.exams.length ? d.exams.map((x) => `<tr><td>${esc(x.title)}</td><td>${esc(x.taken)}</td><td>${esc(x.avg)}%</td><td>${esc(x.max)}%</td><td>${esc(x.min)}%</td><td>${esc(x.pass_rate)}%</td></tr>`).join("") : '<tr><td colspan="6">No results in this range.</td></tr>';
+  $("weak").innerHTML = d.weak_topics.length ? "<ol style='margin-left:18px'>" + d.weak_topics.map((x) => `<li style="margin:6px 0"><b>${esc(x.topic === "General" ? "(no topic set)" : x.topic)}</b> · ${esc(x.subject)} · <b style="color:var(--bad)">${esc(x.pct)}%</b> <small>(${esc(x.total)} answers)</small></li>`).join("") + "</ol>"
+    : '<p style="color:var(--muted)">Needs at least 10 answers per topic. Set topics on your questions to unlock this.</p>';
+  $("top").innerHTML = d.top_students.length ? d.top_students.map((x) => `<tr><td>${esc(x.name || x.email)}<br><small style="color:var(--muted)">${esc(x.exams)} exam(s)</small></td><td><b>${esc(x.avg)}%</b></td>
+    <td><button class="btn sm" data-stu="${esc(x.id)}" data-n="${esc(x.name || x.email)}" type="button">Progress</button></td></tr>`).join("") : '<tr><td>No data.</td></tr>';
+}
+
+$("top").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-stu]"); if (!b) return; b.disabled = true;
+  const { data: d, error } = await sb.rpc("student_analytics", { p_inst: $("inst").value || null, p_user: b.dataset.stu }); b.disabled = false;
+  if (error) return flash(error.message);
+  $("stuTitle").textContent = "Progress: " + b.dataset.n; $("stuPanel").classList.remove("hidden"); AUI.studentView($("stuBody"), d, { self: false }); $("stuPanel").scrollIntoView();
+});
+
+$("pdf").onclick = () => {
+  if (!data) return;
+  const d = data, r = d.results, f = [];
+  if ($("exam").value) f.push("Exam: " + $("exam").selectedOptions[0].textContent); if ($("cls").value) f.push("Class: " + $("cls").selectedOptions[0].textContent);
+  if ($("subj").value) f.push("Subject: " + $("subj").selectedOptions[0].textContent); f.push("From " + ($("from").value || "start") + " to " + ($("to").value || "today"));
+  const pct = (v) => v + "%";
+  try {
+    PDF.report({ title: "Performance Report", scope: scopeName, filters: f.join("   |   "),
+      kpis: [["Results", r.count], ["Average", pct(r.avg)], ["Pass rate", pct(r.pass_rate)], ["Active students", d.active_students], ["Enrolled", d.counts.students],
+        ["Exams", d.counts.exams], ["Open", d.counts.exams_open], ["Pending", d.counts.exams_pending], ["Completed", d.counts.exams_closed], ["Teachers", d.counts.teachers]],
+      sections: [
+        { title: "Examinations", cols: [{ h: "Examination", w: 78 }, { h: "Taken", w: 20, a: "r" }, { h: "Avg", w: 22, a: "r" }, { h: "High", w: 20, a: "r" }, { h: "Low", w: 20, a: "r" }, { h: "Pass", w: 22, a: "r" }],
+          rows: d.exams.map((x) => [x.title, x.taken, pct(x.avg), pct(x.max), pct(x.min), pct(x.pass_rate)]) },
+        { title: "Classes", cols: [{ h: "Class", w: 100 }, { h: "Students", w: 40, a: "r" }, { h: "Average", w: 42, a: "r" }], rows: d.classes.map((x) => [x.name, x.students, pct(x.avg)]) },
+        { title: "Schools", cols: [{ h: "School", w: 100 }, { h: "Results", w: 40, a: "r" }, { h: "Average", w: 42, a: "r" }], rows: d.institutions.map((x) => [x.name, x.results, pct(x.avg)]) },
+        { title: "Subject performance", cols: [{ h: "Subject", w: 100 }, { h: "Correct", w: 40, a: "r" }, { h: "Avg score", w: 42, a: "r" }], rows: d.subjects.map((x) => [x.name, pct(x.correct_pct), x.avg_score]) },
+        { title: "Weakest topics", cols: [{ h: "Topic", w: 70 }, { h: "Subject", w: 62 }, { h: "Answers", w: 24, a: "r" }, { h: "Correct", w: 26, a: "r" }], rows: d.weak_topics.map((x) => [x.topic === "General" ? "(no topic set)" : x.topic, x.subject, x.total, pct(x.pct)]) },
+        { title: "Top students", cols: [{ h: "Student", w: 110 }, { h: "Exams", w: 30, a: "r" }, { h: "Average", w: 42, a: "r" }], rows: d.top_students.map((x) => [x.name || x.email, x.exams, pct(x.avg)]) }] });
+  } catch (err) { flash(err.message); }
+};
+</script>
+</body>
+</html>
