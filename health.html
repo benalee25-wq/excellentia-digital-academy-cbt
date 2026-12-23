@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>System Health – Excellentia CBT</title>
+<link rel="stylesheet" href="css/style.css">
+<style>.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}.warn{color:var(--warn);font-weight:700}li{margin:5px 0 5px 18px}</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="grad topbar"><div class="logo">EXCELLENTIA <span>CBT</span> · Health</div><a class="btn ghost sm" href="dashboard.html">&larr; Dashboard</a></div>
+<main class="wrap">
+  <div id="gMsg" class="msg"></div>
+  <div class="panel"><div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button id="refresh" class="btn" type="button">Refresh</button>
+    <button id="mExam" class="btn sm" style="background:#64748b" type="button">Run exam maintenance now</button>
+    <button id="mBill" class="btn sm" style="background:#64748b" type="button">Run billing maintenance now</button></div></div>
+
+  <div class="stats" id="stats"></div>
+  <div class="panel"><h2>Scheduled jobs</h2><div id="cron"></div></div>
+  <div class="panel"><h2>Sessions with many browser events (last 7 days)</h2>
+    <p style="font-size:.88rem;color:var(--muted);margin-bottom:8px">Tab switches and connection drops. These are signals for a human to review, not proof of cheating.</p><div id="susp"></div></div>
+  <div class="panel"><h2>Security self-check</h2><button id="audit" class="btn sm" type="button">Run security check</button><div id="auditOut" style="margin-top:12px"></div></div>
+  <div class="panel"><h2>Largest tables</h2><div class="scroll"><table style="min-width:0"><tbody id="tables"></tbody></table></div></div>
+</main>
+<script src="js/config.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const flash = (t, ok) => { const m = $("gMsg"); m.textContent = t; m.className = "msg " + (ok ? "good" : "err"); };
+
+(async function () {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return location.replace("auth.html");
+  const { data: p } = await sb.from("profiles").select("role").eq("id", session.user.id).single();
+  if (!p || p.role !== "super_admin") return location.replace("dashboard.html");
+  load();
+})();
+
+async function load() {
+  const { data: h, error } = await sb.rpc("admin_system_health"); if (error) return flash(error.message);
+  const cls = (n, warnAt) => (n > 0 ? (n >= (warnAt || 1) ? "bad" : "warn") : "ok");
+  $("stats").innerHTML = [["Sitting now", h.sessions_in_progress, ""], ["Overdue sessions", h.sessions_overdue, cls(h.sessions_overdue)], ["Exams started (24h)", h.sessions_24h, ""], ["Results (24h)", h.results_24h, ""],
+    ["New users (24h)", h.new_users_24h, ""], ["Failed payments (24h)", h.payments_failed_24h, cls(h.payments_failed_24h, 5)], ["Old pending payments", h.payments_pending_old, cls(h.payments_pending_old, 3)], ["Database (MB)", h.db_size_mb, ""]]
+    .map(([l, n, c]) => `<div class="stat"><b class="${c}">${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
+  $("cron").innerHTML = h.cron_installed ? (h.cron_jobs.length ? "<ul>" + h.cron_jobs.map((j) => `<li>${esc(j.name)}: <code>${esc(j.schedule)}</code> <span class="${j.active ? "ok" : "bad"}">${j.active ? "active" : "paused"}</span></li>`).join("") + "</ul>"
+      : '<p class="warn">pg_cron is installed but no jobs exist. Run section 7 of migration 010 again.</p>') : '<p class="bad">pg_cron is not enabled. Expired exam sessions will only be closed when someone opens the app or you press the maintenance button. Enable it under Database, then Extensions, and run section 7 of migration 010.</p>';
+  $("susp").innerHTML = h.suspicious.length ? "<ul>" + h.suspicious.map((s) => `<li>${esc(s.student)} · ${esc(s.exam)} · <b>${esc(s.events)}</b> events · ${esc(new Date(s.started_at).toLocaleDateString())}</li>`).join("") + "</ul>" : '<p class="ok">None flagged.</p>';
+  $("tables").innerHTML = h.tables.map((t) => `<tr><td>${esc(t.name)}</td><td style="text-align:right">${esc(t.rows)}</td></tr>`).join("");
+}
+$("refresh").onclick = load;
+$("mExam").onclick = async () => { const { data, error } = await sb.rpc("run_exam_maintenance"); error ? flash(error.message) : (flash(`${data} expired session(s) auto-submitted.`, true), load()); };
+$("mBill").onclick = async () => { const { data, error } = await sb.rpc("run_billing_maintenance"); error ? flash(error.message) : (flash(`${data} subscription(s) marked expired.`, true), load()); };
+
+$("audit").onclick = async () => {
+  $("audit").disabled = true; const { data: a, error } = await sb.rpc("security_audit"); $("audit").disabled = false; if (error) return flash(error.message);
+  const unexpectedFn = a.functions_callable_by_anon.filter((f) => !a.expected_anon_functions.includes(f));
+  const unexpectedB = a.public_storage_buckets.filter((b) => !a.expected_public_buckets.includes(b));
+  const row = (ok, label, items) => `<li><span class="${ok ? "ok" : "bad"}">${ok ? "PASS" : "FAIL"}</span> ${esc(label)}${ok || !items.length ? "" : "<br><small>" + items.map(esc).join(", ") + "</small>"}</li>`;
+  $("auditOut").innerHTML = "<ul>" +
+    row(!a.tables_without_rls.length, "Every table has Row Level Security", a.tables_without_rls) +
+    row(!a.tables_readable_by_anon.length, "No table is open to logged-out visitors", a.tables_readable_by_anon) +
+    row(!unexpectedFn.length, "Logged-out visitors can only call verify_result and health_check", unexpectedFn) +
+    row(!a.definer_functions_without_search_path.length, "All privileged functions pin their search path", a.definer_functions_without_search_path) +
+    row(!unexpectedB.length, "Only the question-images storage bucket is public", unexpectedB) + "</ul>";
+};
+</script>
+</body>
+</html>
