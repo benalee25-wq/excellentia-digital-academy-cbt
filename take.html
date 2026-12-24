@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Examination – Excellentia CBT</title>
 <link rel="stylesheet" href="css/style.css">
 <style>
@@ -41,6 +43,10 @@ body{background:#eef2f9}
 .rules li{margin:6px 0 6px 18px}
 @media(max-width:859px){.pal{order:2}}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="js/math.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
 <body>
@@ -191,6 +197,7 @@ function render() {
   $("flag").textContent = a.f ? "Remove flag" : "Flag for review"; $("flag").classList.toggle("on", !!a.f);
   $("prev").disabled = S.idx === 0; $("next").disabled = S.idx === S.qs.length - 1;
   $("stabs").innerHTML = S.subjects.length > 1 ? S.subjects.map((s) => `<button type="button" data-s="${esc(s.id)}" class="${s.id === q.subject_id ? "on" : ""}">${esc(s.name)}</button>`).join("") : "";
+  mathify($("qText")); mathify($("qOpts"));
   palette();
 }
 function palette() {

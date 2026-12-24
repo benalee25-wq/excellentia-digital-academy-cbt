@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Result – Excellentia CBT</title>
 <link rel="stylesheet" href="css/style.css">
 <style>
@@ -14,6 +16,10 @@
 .expl{background:#f1f5f9;border-radius:8px;padding:10px;margin-top:8px;font-size:.92rem;white-space:pre-wrap}
 @media print{.topbar,.noprint{display:none!important}body{background:#fff}.panel{border:0;box-shadow:none}}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="js/math.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
 <body>
@@ -89,6 +95,7 @@ async function loadReview() {
       }).join("")}
       ${q.selected ? "" : '<div style="margin-top:6px;color:var(--warn)">You did not answer this question.</div>'}
       ${q.explanation ? `<div class="expl"><b>Explanation:</b> ${esc(q.explanation)}</div>` : ""}</div>`).join("") + "</div>";
+  mathify($("review"));
 }
 </script>
 </body>

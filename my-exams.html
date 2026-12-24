@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>My Examinations – Excellentia CBT</title>
 <link rel="stylesheet" href="css/style.css">
 <style>.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
@@ -43,7 +45,8 @@ $("jgo").onclick = async () => {
   const { data, error } = await sb.rpc("join_institution", { p_code: code });
   $("jgo").disabled = false; const m = $("jmsg");
   if (error) { m.textContent = error.message; m.className = "msg err"; return; }
-  m.textContent = "You have joined " + data + "."; m.className = "msg good"; setTimeout(() => location.reload(), 900);
+  if (!data.ok) { m.textContent = data.error; m.className = "msg err"; return; }
+  m.textContent = "You have joined " + data.name + "."; m.className = "msg good"; setTimeout(() => location.reload(), 900);
 };
 
 (async function () {
